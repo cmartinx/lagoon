@@ -21,6 +21,7 @@ import { layerCategories, type LayerCategory } from '@/lib/layers/categories';
 import { layerZoomConfigById, type LayerZoomConfig } from '@/lib/layers/zoom-config';
 import { useDataStore } from '@/lib/store/data-store';
 import { loadPreferences, savePreferences } from '@/lib/state/layer-preferences';
+import { chokepointsFeatureCollection, tradeRoutesFeatureCollection } from '@/lib/data/trade-routes';
 import { cn, toNumber } from '@/lib/utils';
 import type { ViewMode } from '@/lib/view-mode';
 
@@ -44,6 +45,9 @@ interface MapCanvasProps {
     lng?: number;
   }) => void;
   onOpenOpsAtCenter?: (target: { lat: number; lng: number; radiusKm: number; label?: string }) => void;
+  onCameraSelect?: (camera: MapCameraSelection) => void;
+  // Lets the page switch a layer on from outside the map (e.g. opening the camera browser).
+  requestedLayer?: { key: LayerToggleKey; nonce: number } | null;
   onLayerInteracted?: () => void;
 }
 
@@ -91,6 +95,7 @@ const ALL_LAYER_KEYS: LayerToggleKey[] = [
   'flood',
   'power',
   'border-wait',
+  'trade-routes',
 ];
 
 const OPACITY_KEYS = [
@@ -378,6 +383,21 @@ function safeSetPaint(map: MapBoxMap, layerId: string, property: string, value: 
   }
 }
 
+// Graphite basemap. Land must sit clearly above water in brightness or the continents disappear;
+// coastlines and borders carry the green accent so geography reads at a glance.
+const BASEMAP = {
+  water: '#070909',
+  land: '#1b1f1e',
+  landAlt: '#222726',
+  border: 'rgba(52, 211, 153, 0.55)',
+  borderMinor: 'rgba(52, 211, 153, 0.26)',
+  coast: 'rgba(110, 231, 183, 0.5)',
+  road: 'rgba(255, 255, 255, 0.07)',
+  label: '#b9c4bf',
+  labelMajor: '#e4ebe8',
+  halo: 'rgba(5, 7, 7, 0.9)',
+};
+
 function applyTacticalBasemapStyle(map: MapBoxMap) {
   const style = map.getStyle();
   const layers = style.layers ?? [];
@@ -385,37 +405,104 @@ function applyTacticalBasemapStyle(map: MapBoxMap) {
   for (const layer of layers) {
     const id = layer.id.toLowerCase();
 
+    // In Mapbox's dark style the land itself is the background layer; water is drawn on top of it.
     if (layer.type === 'background') {
-      safeSetPaint(map, layer.id, 'background-color', '#080b14');
+      safeSetPaint(map, layer.id, 'background-color', BASEMAP.land);
       continue;
     }
 
     if (layer.type === 'fill' && /(water|ocean|lake|river|stream)/.test(id)) {
-      safeSetPaint(map, layer.id, 'fill-color', '#0a0a14');
-      safeSetPaint(map, layer.id, 'fill-opacity', 0.95);
+      safeSetPaint(map, layer.id, 'fill-color', BASEMAP.water);
+      safeSetPaint(map, layer.id, 'fill-opacity', 1);
       continue;
     }
 
-    if (layer.type === 'fill' && /(land|landcover|landuse|park)/.test(id)) {
-      safeSetPaint(map, layer.id, 'fill-color', '#171b24');
-      safeSetPaint(map, layer.id, 'fill-opacity', 0.92);
+    if (layer.type === 'line' && /(waterway|river|stream)/.test(id)) {
+      safeSetPaint(map, layer.id, 'line-color', BASEMAP.water);
+      continue;
+    }
+
+    if (layer.type === 'fill' && /(land|landcover|landuse|park|national)/.test(id)) {
+      safeSetPaint(map, layer.id, 'fill-color', BASEMAP.landAlt);
+      safeSetPaint(map, layer.id, 'fill-opacity', 0.55);
       continue;
     }
 
     if (layer.type === 'line' && /(admin|boundary|country|state)/.test(id)) {
-      safeSetPaint(map, layer.id, 'line-color', 'rgba(52, 211, 153, 0.12)');
-      safeSetPaint(map, layer.id, 'line-opacity', 0.1);
-      safeSetPaint(map, layer.id, 'line-width', 0.9);
+      const major = /admin-0|country/.test(id) && !/bg/.test(id);
+      safeSetPaint(map, layer.id, 'line-color', major ? BASEMAP.border : BASEMAP.borderMinor);
+      safeSetPaint(map, layer.id, 'line-opacity', major ? 0.9 : 0.6);
+      safeSetPaint(map, layer.id, 'line-width', major ? 0.9 : 0.5);
       continue;
     }
 
-    if (layer.type === 'symbol' && /(label|place|settlement|city|state|country)/.test(id)) {
-      safeSetPaint(map, layer.id, 'text-opacity', 0.3);
-      safeSetPaint(map, layer.id, 'icon-opacity', 0.3);
-      safeSetPaint(map, layer.id, 'text-color', '#8fb8cc');
+    if (layer.type === 'line' && /(road|bridge|tunnel|street|motorway|trunk)/.test(id)) {
+      safeSetPaint(map, layer.id, 'line-color', BASEMAP.road);
+      continue;
+    }
+
+    if (layer.type === 'symbol' && /(label|place|settlement|city|state|country|continent|water|marine|poi)/.test(id)) {
+      const major = /(country|continent|state)/.test(id);
+      const water = /(water|marine)/.test(id);
+      safeSetPaint(map, layer.id, 'text-color', water ? 'rgba(110, 231, 183, 0.4)' : major ? BASEMAP.labelMajor : BASEMAP.label);
+      safeSetPaint(map, layer.id, 'text-opacity', water ? 0.8 : major ? 0.85 : 0.7);
+      safeSetPaint(map, layer.id, 'text-halo-color', BASEMAP.halo);
+      safeSetPaint(map, layer.id, 'text-halo-width', 1.2);
+      safeSetPaint(map, layer.id, 'icon-opacity', 0.45);
     }
   }
+
+  // Coastline stroke from the style's own water polygons, placed under labels and data layers.
+  try {
+    if (!map.getLayer('lagoon-coastline') && map.getSource('composite')) {
+      const firstSymbol = layers.find((layer) => layer.type === 'symbol')?.id;
+      map.addLayer(
+        {
+          id: 'lagoon-coastline',
+          type: 'line',
+          source: 'composite',
+          'source-layer': 'water',
+          paint: {
+            'line-color': BASEMAP.coast,
+            'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.5, 5, 0.9, 10, 1.2],
+            'line-opacity': 0.75,
+            'line-blur': 0.4,
+          },
+        },
+        firstSymbol,
+      );
+    }
+  } catch (error) {
+    console.warn('[MAP] coastline layer skipped —', error instanceof Error ? error.message : error);
+  }
+
+  // Atmosphere and space around the map globe, matched to the landing globe.
+  try {
+    map.setFog({
+      color: 'rgb(10, 22, 17)',
+      'high-color': 'rgb(24, 92, 66)',
+      'horizon-blend': 0.05,
+      'space-color': 'rgb(5, 5, 5)',
+      'star-intensity': 0.5,
+    } as Parameters<MapBoxMap['setFog']>[0]);
+  } catch (error) {
+    console.warn('[MAP] fog skipped —', error instanceof Error ? error.message : error);
+  }
 }
+
+export interface MapCameraSelection {
+  id: string;
+  title: string;
+  lat: number;
+  lng: number;
+  source: string;
+  imageUrl?: string;
+  city?: string;
+  route?: string;
+  region?: string;
+}
+
+const TRADE_LAYER_IDS = ['trade-routes-glow', 'trade-routes-line', 'trade-routes-flow', 'trade-chokepoints', 'trade-chokepoint-labels'];
 
 export function MapCanvas({
   viewMode,
@@ -428,6 +515,8 @@ export function MapCanvas({
   onMapIntelSelect,
   onOpenOpsAtCenter,
   onLayerInteracted,
+  onCameraSelect,
+  requestedLayer,
 }: MapCanvasProps) {
   const mapboxRef = useRef<any>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -439,6 +528,8 @@ export function MapCanvas({
   const onActiveLayersChangeRef = useRef(onActiveLayersChange);
   const onMapIntelSelectRef = useRef(onMapIntelSelect);
   const onOpenOpsAtCenterRef = useRef(onOpenOpsAtCenter);
+  const onCameraSelectRef = useRef(onCameraSelect);
+  const tradeDashTimerRef = useRef<number | null>(null);
   const togglesRef = useRef<Record<LayerToggleKey, boolean>>(buildDefaultToggles(false));
   const effectMarkersRef = useRef<Marker[]>([]);
   const effectDebounceRef = useRef<number | null>(null);
@@ -632,6 +723,14 @@ export function MapCanvas({
 
       if (key === 'radar' && map.getLayer('rainviewer-radar-layer')) {
         map.setLayoutProperty('rainviewer-radar-layer', 'visibility', shouldShow ? 'visible' : 'none');
+      }
+
+      if (key === 'trade-routes') {
+        for (const layerId of TRADE_LAYER_IDS) {
+          if (map.getLayer(layerId)) {
+            map.setLayoutProperty(layerId, 'visibility', shouldShow ? 'visible' : 'none');
+          }
+        }
       }
 
       if (key === 'cameras') {
@@ -976,6 +1075,15 @@ export function MapCanvas({
   }, [onOpenOpsAtCenter]);
 
   useEffect(() => {
+    onCameraSelectRef.current = onCameraSelect;
+  }, [onCameraSelect]);
+
+  useEffect(() => {
+    if (!requestedLayer) return;
+    setToggles((current) => (current[requestedLayer.key] ? current : { ...current, [requestedLayer.key]: true }));
+  }, [requestedLayer]);
+
+  useEffect(() => {
     togglesRef.current = toggles;
   }, [toggles]);
 
@@ -1050,13 +1158,17 @@ export function MapCanvas({
         };
         const message = payload.error?.message ?? 'Unknown Mapbox error';
         const status = payload.error?.status;
-        console.error('[MAP]', { message, status, sourceId: payload.sourceId, type: payload.type });
         const authStyleError =
           status === 401 ||
           status === 403 ||
           /access token|unauthorized|forbidden|style|tiles/i.test(message);
+        // Only a broken token or style is fatal. A single failed tile or optional overlay is routine,
+        // so it is logged as a warning instead of raising the dev error badge.
         if (authStyleError) {
+          console.error('[MAP]', { message, status, sourceId: payload.sourceId, type: payload.type });
           setMapError('Map tiles failed to load. Verify NEXT_PUBLIC_MAPBOX_TOKEN and map style access.');
+        } else {
+          console.warn('[MAP]', { message, status, sourceId: payload.sourceId, type: payload.type });
         }
       });
 
@@ -1218,6 +1330,162 @@ export function MapCanvas({
         ensureRadarLayer(map, 'https://tilecache.rainviewer.com/v2/radar/0/256/{z}/{x}/{y}/6/1_1.png');
         ensureConnectionLayer(map);
 
+        // Commodity trade lanes: a soft glow, a steady line, and a dashed layer whose dashes march
+        // along the lane to show direction of flow. Fanned out by commodity so shared lanes stay legible.
+        try {
+          map.addSource('lagoon-trade-routes', { type: 'geojson', data: tradeRoutesFeatureCollection() });
+          map.addSource('lagoon-trade-chokepoints', { type: 'geojson', data: chokepointsFeatureCollection() });
+
+          const laneOffset = ['interpolate', ['linear'], ['zoom'], 0, ['*', ['-', ['get', 'lane'], 2.5], 0.9], 6, ['*', ['-', ['get', 'lane'], 2.5], 2.4]];
+          const tradeBefore = map.getLayer('camera-clusters') ? 'camera-clusters' : undefined;
+
+          map.addLayer(
+            {
+              id: 'trade-routes-glow',
+              type: 'line',
+              source: 'lagoon-trade-routes',
+              layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
+              paint: {
+                'line-color': ['get', 'color'],
+                'line-width': ['interpolate', ['linear'], ['zoom'], 0, 3, 6, 7],
+                'line-opacity': 0.12,
+                'line-blur': 3,
+                'line-offset': laneOffset,
+              },
+            } as never,
+            tradeBefore,
+          );
+          map.addLayer(
+            {
+              id: 'trade-routes-line',
+              type: 'line',
+              source: 'lagoon-trade-routes',
+              layout: { 'line-cap': 'round', 'line-join': 'round', visibility: 'none' },
+              paint: {
+                'line-color': ['get', 'color'],
+                'line-width': ['interpolate', ['linear'], ['zoom'], 0, 0.7, 6, 1.4],
+                'line-opacity': 0.38,
+                'line-offset': laneOffset,
+              },
+            } as never,
+            tradeBefore,
+          );
+          map.addLayer(
+            {
+              id: 'trade-routes-flow',
+              type: 'line',
+              source: 'lagoon-trade-routes',
+              layout: { 'line-join': 'round', visibility: 'none' },
+              paint: {
+                'line-color': ['get', 'color'],
+                'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1.3, 6, 2.4],
+                'line-opacity': 0.95,
+                'line-dasharray': [0, 4, 3],
+                'line-offset': laneOffset,
+              },
+            } as never,
+            tradeBefore,
+          );
+          map.addLayer(
+            {
+              id: 'trade-chokepoints',
+              type: 'circle',
+              source: 'lagoon-trade-chokepoints',
+              layout: { visibility: 'none' },
+              paint: {
+                'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 3.5, 6, 7],
+                'circle-color': 'rgba(10, 10, 10, 0.9)',
+                'circle-stroke-color': '#f4f4f5',
+                'circle-stroke-width': 1.4,
+              },
+            } as never,
+            tradeBefore,
+          );
+          map.addLayer(
+            {
+              id: 'trade-chokepoint-labels',
+              type: 'symbol',
+              source: 'lagoon-trade-chokepoints',
+              minzoom: 2.2,
+              layout: {
+                visibility: 'none',
+                'text-field': ['upcase', ['get', 'name']],
+                'text-size': 10,
+                'text-letter-spacing': 0.12,
+                'text-offset': [0, 1.1],
+                'text-anchor': 'top',
+                'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
+              },
+              paint: {
+                'text-color': '#f4f4f5',
+                'text-halo-color': 'rgba(5, 7, 7, 0.95)',
+                'text-halo-width': 1.4,
+                'text-opacity': 0.9,
+              },
+            } as never,
+            tradeBefore,
+          );
+
+          // March the dashes forward. Each step shifts the gap/dash pattern by half a unit.
+          const tradeDashSteps: number[][] = [
+            [0, 4, 3],
+            [0.5, 4, 2.5],
+            [1, 4, 2],
+            [1.5, 4, 1.5],
+            [2, 4, 1],
+            [2.5, 4, 0.5],
+            [3, 4, 0],
+            [0, 0.5, 3, 3.5],
+            [0, 1, 3, 3],
+            [0, 1.5, 3, 2.5],
+            [0, 2, 3, 2],
+            [0, 2.5, 3, 1.5],
+            [0, 3, 3, 1],
+            [0, 3.5, 3, 0.5],
+          ];
+          if (!reducedMotionRef.current) {
+            let tradeDashStep = 0;
+            tradeDashTimerRef.current = window.setInterval(() => {
+              if (!map.getLayer('trade-routes-flow')) return;
+              if (map.getLayoutProperty('trade-routes-flow', 'visibility') !== 'visible') return;
+              tradeDashStep = (tradeDashStep + 1) % tradeDashSteps.length;
+              safeSetPaint(map, 'trade-routes-flow', 'line-dasharray', tradeDashSteps[tradeDashStep]);
+            }, 70);
+          }
+
+          const tradePopup = new mapbox.Popup({ closeButton: false, closeOnClick: false, className: 'tactical-popup', offset: 12 });
+          const showTradePopup = (lngLat: { lng: number; lat: number }, html: string) => {
+            map.getCanvas().style.cursor = 'pointer';
+            tradePopup.setLngLat([lngLat.lng, lngLat.lat]).setHTML(html).addTo(map);
+          };
+          const hideTradePopup = () => {
+            map.getCanvas().style.cursor = '';
+            tradePopup.remove();
+          };
+          map.on('mousemove', 'trade-routes-glow', (event) => {
+            const props = (event.features?.[0]?.properties ?? {}) as Record<string, unknown>;
+            showTradePopup(
+              event.lngLat,
+              `<div class="tac-popup-source">TRADE LANE · INDICATIVE</div>
+               <div class="tac-popup-main" style="color:${escapeHtml(String(props.color ?? '#f4f4f5'))}">${escapeHtml(String(props.commodityLabel ?? 'Commodity'))}</div>
+               <div class="tac-popup-meta">${escapeHtml(String(props.from ?? ''))} → ${escapeHtml(String(props.to ?? ''))}</div>`,
+            );
+          });
+          map.on('mouseleave', 'trade-routes-glow', hideTradePopup);
+          map.on('mousemove', 'trade-chokepoints', (event) => {
+            const props = (event.features?.[0]?.properties ?? {}) as Record<string, unknown>;
+            showTradePopup(
+              event.lngLat,
+              `<div class="tac-popup-source">CHOKEPOINT</div>
+               <div class="tac-popup-main">${escapeHtml(String(props.name ?? ''))}</div>
+               <div class="tac-popup-meta">${escapeHtml(String(props.note ?? ''))}</div>`,
+            );
+          });
+          map.on('mouseleave', 'trade-chokepoints', hideTradePopup);
+        } catch (error) {
+          console.warn('[MAP] trade lanes skipped —', error instanceof Error ? error.message : error);
+        }
+
         const updateTelemetry = () => {
           const center = map.getCenter();
           const nextView = { lat: center.lat, lng: center.lng, zoom: map.getZoom() };
@@ -1291,6 +1559,22 @@ export function MapCanvas({
               clickColorByLayer[layerId as LayerToggleKey] ?? '#34d399',
               false,
             );
+          }
+
+          // Cameras open their live feed directly; everything else opens the intel file.
+          if (layerId === 'cameras' && coordinates && onCameraSelectRef.current) {
+            onCameraSelectRef.current({
+              id: String(props.id ?? feature.id ?? ''),
+              title: String(props.title ?? 'Live camera'),
+              lat: coordinates[1],
+              lng: coordinates[0],
+              source: String(props.source ?? 'Traffic camera'),
+              imageUrl: typeof props.imageUrl === 'string' ? props.imageUrl : undefined,
+              city: typeof props.city === 'string' ? props.city : undefined,
+              route: typeof props.route === 'string' ? props.route : undefined,
+              region: typeof props.region === 'string' ? props.region : undefined,
+            });
+            return;
           }
 
           onMapIntelSelectRef.current?.({
@@ -1661,6 +1945,10 @@ export function MapCanvas({
       }
       if (connectionDashTimerRef.current) {
         window.clearInterval(connectionDashTimerRef.current);
+      }
+      if (tradeDashTimerRef.current) {
+        window.clearInterval(tradeDashTimerRef.current);
+        tradeDashTimerRef.current = null;
       }
       clearVisualEffectMarkers();
       readyRef.current = false;

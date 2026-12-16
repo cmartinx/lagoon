@@ -2,10 +2,12 @@
 
 import { useEffect, useState } from 'react';
 
+import { CameraPanelContent } from '@/components/panels/CameraPanelContent';
 import { IntelFileContent } from '@/components/panels/IntelFileContent';
 import { NewsPanelContent } from '@/components/panels/NewsPanelContent';
 import { OpsPictureContent } from '@/components/panels/OpsPictureContent';
 import { SearchPanelContent } from '@/components/panels/SearchPanelContent';
+import type { BrowsableCamera } from '@/lib/cameras/browse';
 import type { PanelType } from '@/lib/ui/panel-manager';
 
 interface ContentPanelProps {
@@ -39,6 +41,10 @@ interface ContentPanelProps {
     streamUrl: string;
     type: 'scanner' | 'atc';
   }) => void;
+  cameras?: BrowsableCamera[];
+  mapCenter?: { lat: number; lng: number };
+  activeCameraId?: string | null;
+  onSelectCamera?: (camera: BrowsableCamera, list: BrowsableCamera[]) => void;
 }
 
 export function ContentPanel({
@@ -50,6 +56,10 @@ export function ContentPanel({
   onOpenIntel,
   onOpenOpsFromIntel,
   onPlayAudio,
+  cameras = [],
+  mapCenter = { lat: 0, lng: 0 },
+  activeCameraId,
+  onSelectCamera,
 }: ContentPanelProps) {
   const [animatingOut, setAnimatingOut] = useState(false);
 
@@ -78,6 +88,14 @@ export function ContentPanel({
       {activePanel === 'news' ? <NewsPanelContent onOpenIntel={onOpenIntel} /> : null}
       {activePanel === 'intel-file' ? <IntelFileContent data={intelData} onOpenOps={onOpenOpsFromIntel} /> : null}
       {activePanel === 'ops-picture' ? <OpsPictureContent target={opsTarget} onPlayAudio={onPlayAudio} /> : null}
+      {activePanel === 'cameras' ? (
+        <CameraPanelContent
+          cameras={cameras}
+          mapCenter={mapCenter}
+          activeCameraId={activeCameraId}
+          onSelect={(camera, list) => onSelectCamera?.(camera, list)}
+        />
+      ) : null}
       {activePanel === 'search' ? <SearchPanelContent onFlyTo={onFlyTo} onClose={onClose} /> : null}
     </aside>
   );

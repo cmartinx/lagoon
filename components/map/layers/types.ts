@@ -28,7 +28,8 @@ export type LayerToggleKey =
   | 'radiation'
   | 'scanners'
   | 'flood'
-  | 'power';
+  | 'power'
+  | 'trade-routes';
 
 export interface LayerConfig {
   id: string;

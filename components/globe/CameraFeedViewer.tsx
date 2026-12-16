@@ -14,6 +14,12 @@ interface CameraFeedViewerProps {
   feedType?: 'image' | 'stream' | 'iframe';
   onClose: () => void;
   onOpenInMap?: () => void;
+  // Optional browsing context: where this camera sits in a list, and how to step through it.
+  subtitle?: string;
+  position?: { index: number; total: number };
+  onPrev?: () => void;
+  onNext?: () => void;
+  openInMapLabel?: string;
 }
 
 export function CameraFeedViewer({
@@ -28,8 +34,14 @@ export function CameraFeedViewer({
   feedType = 'image',
   onClose,
   onOpenInMap,
+  subtitle,
+  position,
+  onPrev,
+  onNext,
+  openInMapLabel = 'OPEN IN MAP',
 }: CameraFeedViewerProps) {
   const [tick, setTick] = useState(0);
+  const [paused, setPaused] = useState(false);
   const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
   const [imageFailed, setImageFailed] = useState(false);
 
@@ -43,7 +55,7 @@ export function CameraFeedViewer({
 
     run();
 
-    if (feedType === 'iframe') return;
+    if (feedType === 'iframe' || paused) return;
     let timer: number | null = null;
     let cancelled = false;
 
@@ -59,19 +71,25 @@ export function CameraFeedViewer({
       cancelled = true;
       if (timer) window.clearTimeout(timer);
     };
-  }, [open, feedType, cameraId]);
+  }, [open, feedType, cameraId, paused]);
 
   useEffect(() => {
     if (!open) return;
     const handler = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         onClose();
+      } else if (event.key === 'ArrowLeft' && onPrev) {
+        event.preventDefault();
+        onPrev();
+      } else if (event.key === 'ArrowRight' && onNext) {
+        event.preventDefault();
+        onNext();
       }
     };
 
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [open, onClose]);
+  }, [open, onClose, onPrev, onNext]);
 
   const effectiveImage = useMemo(() => {
     if (feedUrl && feedType !== 'image') {
@@ -103,7 +121,10 @@ export function CameraFeedViewer({
           <span>LIVE</span>
           <span className="opacity-70">{cameraId}</span>
         </div>
-        <div>{title}</div>
+        <div className="feed-title">
+          <div className="feed-title-main">{title}</div>
+          {subtitle ? <div className="feed-title-sub">{subtitle}</div> : null}
+        </div>
         <div className="flex items-center gap-2">
           {onOpenInMap ? (
             <button
@@ -111,7 +132,7 @@ export function CameraFeedViewer({
               className="border border-emerald-500/25 px-2 py-1 text-[10px] uppercase tracking-wide text-emerald-300/80 hover:border-emerald-400/40 hover:text-emerald-200"
               onClick={onOpenInMap}
             >
-              OPEN IN MAP
+              {openInMapLabel}
             </button>
           ) : null}
           <button
@@ -136,6 +157,16 @@ export function CameraFeedViewer({
           />
         )}
         <div className="feed-static-overlay" />
+        {onPrev ? (
+          <button type="button" className="feed-nav feed-nav-prev" onClick={onPrev} aria-label="Previous camera">
+            ‹
+          </button>
+        ) : null}
+        {onNext ? (
+          <button type="button" className="feed-nav feed-nav-next" onClick={onNext} aria-label="Next camera">
+            ›
+          </button>
+        ) : null}
       </div>
 
       <div className="feed-footer">
@@ -143,6 +174,16 @@ export function CameraFeedViewer({
           LAT {lat.toFixed(4)} LNG {lng.toFixed(4)}
         </span>
         <span>SOURCE: {source}</span>
+        {position ? (
+          <span>
+            {position.index + 1} / {position.total} · ← → to step
+          </span>
+        ) : null}
+        {feedType !== 'iframe' ? (
+          <button type="button" className="feed-pause" onClick={() => setPaused((current) => !current)}>
+            {paused ? '▶ RESUME' : '❚❚ PAUSE'}
+          </button>
+        ) : null}
         <span>UPDATED: {lastUpdated ? `${Math.floor((Date.now() - lastUpdated.getTime()) / 1000)}s ago` : '...'} </span>
       </div>
     </div>

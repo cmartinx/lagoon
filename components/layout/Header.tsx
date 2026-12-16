@@ -11,6 +11,7 @@ interface HeaderProps {
   coords: { lat: number; lng: number };
   zoom: number;
   onOpenSearch: () => void;
+  onOpenCameras?: () => void;
   onShare?: () => void;
   shareState?: 'idle' | 'capturing' | 'copied' | 'error';
   viewMode: ViewMode;
@@ -36,6 +37,7 @@ export function Header({
   coords,
   zoom,
   onOpenSearch,
+  onOpenCameras,
   onShare,
   shareState = 'idle',
   viewMode,
@@ -108,7 +110,14 @@ export function Header({
           <span className="text-emerald-700/40">·</span>
           <HeaderStat label="CONFLICTS" value={stats.conflicts} />
           <span className="text-emerald-700/40">·</span>
-          <HeaderStat label="CAMS" value={stats.cameras} />
+          <button
+            type="button"
+            onClick={onOpenCameras}
+            title="Browse cameras (K)"
+            className="header-stat-button"
+          >
+            <HeaderStat label="CAMS" value={stats.cameras} />
+          </button>
           <span className="text-emerald-700/40">·</span>
           <HeaderStat label="NEWS" value={stats.news} />
           <span className="text-emerald-700/40">·</span>
@@ -128,6 +137,14 @@ export function Header({
         <div className="hidden xl:block">
           <SourceHealthStrip />
         </div>
+
+        <button
+          type="button"
+          onClick={onOpenCameras}
+          className="data-font rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+        >
+          CAMERAS <span className="text-emerald-600/70">K</span>
+        </button>
 
         <button
           type="button"

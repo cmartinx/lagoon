@@ -2,6 +2,8 @@
 
 import { useEffect, useRef, useState } from 'react';
 
+import { COMMODITIES } from '@/lib/data/trade-routes';
+
 interface GlobeLegendCounts {
   cameras: number;
   earthquakes: number;
@@ -107,6 +109,14 @@ export function GlobeOverlayUI({ hintVisible, counts, onEnterDashboard }: GlobeO
             note={counts.conflictsAreSample ? 'sample' : undefined}
           />
           <LegendRow kind="fire" count={counts.fires} label="fires" />
+          <div className="globe-trade-key" aria-label="Trade lanes">
+            {COMMODITIES.map((commodity) => (
+              <span key={commodity.id}>
+                <i style={{ background: commodity.color }} />
+                {commodity.label}
+              </span>
+            ))}
+          </div>
         </div>
       </div>
     </div>

@@ -3,7 +3,10 @@
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { CameraFeedViewer } from '@/components/globe/CameraFeedViewer';
 import { GlobeView } from '@/components/globe/GlobeView';
+import { camerasFromGeo, nearestCameras, type BrowsableCamera } from '@/lib/cameras/browse';
+import { useDataStore } from '@/lib/store/data-store';
 import { Header } from '@/components/layout/Header';
 import { PwaRegister } from '@/components/layout/PwaRegister';
 import { TacticalOverlays } from '@/components/layout/TacticalOverlays';
@@ -70,7 +73,8 @@ interface AudioFeedState {
 type SurfaceState = 'globe' | 'map' | 'transition-to-map' | 'transition-to-globe';
 type OnboardingStep = 'layers' | 'canary' | 'intel' | null;
 
-const TRANSITION_MS = 800;
+const TRANSITION_MS = 1150;
+const CAMERA_NEIGHBOURS = 24;
 const ONBOARDING_STORAGE_KEY = 'lagoon-onboarding';
 const SHARE_RESET_MS = 3_000;
 const VIEW_MODE_STORAGE_KEY = 'lagoon-view-mode';
@@ -115,7 +119,27 @@ export default function HomePage() {
     null,
   );
 
-  const { activePanel, openPanel, closePanel } = usePanelManager();
+  const { activePanel, openPanel, showPanel, closePanel } = usePanelManager();
+
+  // Camera browsing: the list being stepped through and the position in it.
+  const dotCameraGeo = useDataStore((state) => state.dotCameraGeo);
+  const cameras = useMemo(() => camerasFromGeo(dotCameraGeo), [dotCameraGeo]);
+  const [cameraSession, setCameraSession] = useState<{ list: BrowsableCamera[]; index: number } | null>(null);
+  const [requestedLayer, setRequestedLayer] = useState<{ key: 'cameras'; nonce: number } | null>(null);
+  const activeCamera = cameraSession ? cameraSession.list[cameraSession.index] ?? null : null;
+
+  const openCameraBrowser = useCallback(() => {
+    setRequestedLayer({ key: 'cameras', nonce: Date.now() });
+    showPanel('cameras');
+  }, [showPanel]);
+
+  const stepCamera = useCallback((direction: 1 | -1) => {
+    setCameraSession((current) => {
+      if (!current || current.list.length < 2) return current;
+      const index = (current.index + direction + current.list.length) % current.list.length;
+      return { ...current, index };
+    });
+  }, []);
   const { alerts } = useAlerts(15_000);
 
   useEffect(() => {
@@ -177,7 +201,9 @@ export default function HomePage() {
   };
 
   const transitionToMap = (nextView: MapViewState) => {
-    abortFetches(['scanners', 'aqi', 'radiation', 'power', 'camera-catalog', 'flood']);
+    // The camera catalogue is deliberately not aborted here: it is slow, refreshes only every six hours,
+    // and cancelling it on every surface switch left the dashboard with zero cameras.
+    abortFetches(['scanners', 'aqi', 'radiation', 'power', 'flood']);
     setHelpOpen(false);
     setPendingMapView(nextView);
     try {
@@ -192,7 +218,9 @@ export default function HomePage() {
   };
 
   const transitionToGlobe = () => {
-    abortFetches(['scanners', 'aqi', 'radiation', 'power', 'camera-catalog', 'flood']);
+    // The camera catalogue is deliberately not aborted here: it is slow, refreshes only every six hours,
+    // and cancelling it on every surface switch left the dashboard with zero cameras.
+    abortFetches(['scanners', 'aqi', 'radiation', 'power', 'flood']);
     setHelpOpen(false);
     closePanel();
     try {
@@ -245,6 +273,7 @@ export default function HomePage() {
     onSearch: () => openPanel('search'),
     onHelp: () => setHelpOpen((current) => !current),
     onToggleNews: () => openPanel('news'),
+    onToggleCameras: () => (activePanel === 'cameras' ? closePanel() : openCameraBrowser()),
     onToggleCanary: () => setCanaryExpanded((current) => !current),
     onCycleViewMode: () => setViewMode((current) => cycleViewMode(current)),
     onResetViewMode: () => setViewMode('normal'),
@@ -253,6 +282,11 @@ export default function HomePage() {
       void handleShare();
     },
     onEscape: () => {
+      if (cameraSession) {
+        setCameraSession(null);
+        return;
+      }
+
       if (activePanel) {
         closePanel();
         return;
@@ -303,16 +337,20 @@ export default function HomePage() {
     setOnboardingStep(null);
   };
 
+  // Surface hand-off. The globe dives forward and dissolves while the dashboard opens through an
+  // expanding iris and its chrome powers on; the reverse plays when returning to the globe.
   const mapShellClass = useMemo(() => {
-    if (surfaceState === 'map') return 'opacity-100 pointer-events-auto';
-    if (surfaceState === 'transition-to-map') return 'opacity-100 pointer-events-none';
-    return 'opacity-0 pointer-events-none';
+    if (surfaceState === 'map') return 'surface surface-map is-active';
+    if (surfaceState === 'transition-to-map') return 'surface surface-map is-entering';
+    if (surfaceState === 'transition-to-globe') return 'surface surface-map is-leaving';
+    return 'surface surface-map is-hidden';
   }, [surfaceState]);
 
   const globeShellClass = useMemo(() => {
-    if (surfaceState === 'globe') return 'opacity-100 pointer-events-auto';
-    if (surfaceState === 'transition-to-globe') return 'opacity-100 pointer-events-none';
-    return 'opacity-0 pointer-events-none';
+    if (surfaceState === 'globe') return 'surface surface-globe is-active';
+    if (surfaceState === 'transition-to-globe') return 'surface surface-globe is-entering';
+    if (surfaceState === 'transition-to-map') return 'surface surface-globe is-leaving';
+    return 'surface surface-globe is-hidden';
   }, [surfaceState]);
 
   if (!mounted || surfaceState === 'loading') {
@@ -346,7 +384,7 @@ export default function HomePage() {
     <main id="lagoon-root" className="relative h-screen overflow-hidden bg-bg-primary text-text-primary">
       <PwaRegister />
 
-      <div className={`absolute inset-0 z-20 transition-opacity duration-700 ${globeShellClass}`}>
+      <div className={`absolute inset-0 z-20 ${globeShellClass}`}>
         <GlobeView
           visible={globeVisible}
           initialMapView={globeSeedView}
@@ -357,12 +395,13 @@ export default function HomePage() {
         />
       </div>
 
-      <div className={`absolute inset-0 z-10 transition-opacity duration-700 ${mapShellClass}`}>
+      <div className={`absolute inset-0 z-10 ${mapShellClass}`}>
         <div className="flex h-full flex-col">
           <Header
             coords={{ lat: mapView.lat, lng: mapView.lng }}
             zoom={mapView.zoom}
             onOpenSearch={() => openPanel('search')}
+            onOpenCameras={openCameraBrowser}
             onShare={() => {
               void handleShare();
             }}
@@ -401,6 +440,17 @@ export default function HomePage() {
                 openPanel('ops-picture');
               }}
               onLayerInteracted={() => setHasLayerInteraction(true)}
+              requestedLayer={requestedLayer}
+              onCameraSelect={(camera) => {
+                setHasMarkerInteraction(true);
+                // Step list = the clicked camera followed by its nearest neighbours.
+                const others = nearestCameras(
+                  cameras.filter((item) => item.id !== camera.id),
+                  camera,
+                  CAMERA_NEIGHBOURS,
+                );
+                setCameraSession({ list: [camera, ...others], index: 0 });
+              }}
             />
 
             <CanaryCompact
@@ -428,7 +478,36 @@ export default function HomePage() {
                 openPanel('ops-picture');
               }}
               onPlayAudio={(audio) => setAudioFeed(audio)}
+              cameras={cameras}
+              mapCenter={{ lat: mapView.lat, lng: mapView.lng }}
+              activeCameraId={activeCamera?.id ?? null}
+              onSelectCamera={(camera, list) => {
+                setCameraSession({ list, index: Math.max(0, list.findIndex((item) => item.id === camera.id)) });
+                setPendingMapView({ lat: camera.lat, lng: camera.lng, zoom: Math.max(mapView.zoom, 11) });
+              }}
             />
+
+            {activeCamera && cameraSession ? (
+              <div className="camera-dock">
+                <CameraFeedViewer
+                  open
+                  cameraId={activeCamera.id}
+                  title={activeCamera.title}
+                  subtitle={[activeCamera.route, activeCamera.city, activeCamera.region].filter(Boolean).join(' · ')}
+                  lat={activeCamera.lat}
+                  lng={activeCamera.lng}
+                  source={activeCamera.source}
+                  feedUrl={activeCamera.imageUrl}
+                  feedType="image"
+                  position={{ index: cameraSession.index, total: cameraSession.list.length }}
+                  onPrev={cameraSession.list.length > 1 ? () => stepCamera(-1) : undefined}
+                  onNext={cameraSession.list.length > 1 ? () => stepCamera(1) : undefined}
+                  openInMapLabel="LOCATE"
+                  onOpenInMap={() => setPendingMapView({ lat: activeCamera.lat, lng: activeCamera.lng, zoom: 14 })}
+                  onClose={() => setCameraSession(null)}
+                />
+              </div>
+            ) : null}
           </section>
 
           {audioFeed ? (
@@ -446,6 +525,16 @@ export default function HomePage() {
           <KillFeed hasAudio={Boolean(audioFeed)} />
         </div>
       </div>
+
+      {surfaceState === 'transition-to-map' || surfaceState === 'transition-to-globe' ? (
+        <div className={`surface-sweep ${surfaceState === 'transition-to-map' ? 'is-opening' : 'is-closing'}`} aria-hidden="true">
+          <span className="surface-sweep-ring" />
+          <span className="surface-sweep-ring is-second" />
+          <span className="surface-sweep-label">
+            {surfaceState === 'transition-to-map' ? 'ACQUIRING · DASHBOARD LINK' : 'RETURNING TO ORBIT'}
+          </span>
+        </div>
+      ) : null}
 
       <TacticalOverlays viewMode={viewMode} isMapMode={mapVisible} />
       <OnboardingHints step={mapReady ? onboardingStep : null} onDismiss={dismissOnboarding} />

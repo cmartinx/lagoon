@@ -1,10 +1,17 @@
-export type PanelType = 'news' | 'ops-picture' | 'intel-file' | 'settings' | 'search' | null;
+export type PanelType = 'news' | 'ops-picture' | 'intel-file' | 'settings' | 'search' | 'cameras' | null;
 
 type Listener = (panel: PanelType) => void;
 
 class PanelManager {
   private activePanel: PanelType = null;
   private listeners = new Set<Listener>();
+
+  // Opens a panel without the toggle behaviour of open(): calling it twice keeps the panel open.
+  show(panel: Exclude<PanelType, null>) {
+    if (this.activePanel === panel) return;
+    this.activePanel = panel;
+    this.notify();
+  }
 
   open(panel: Exclude<PanelType, null>) {
     if (this.activePanel === panel) {

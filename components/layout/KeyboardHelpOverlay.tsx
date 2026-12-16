@@ -10,6 +10,7 @@ const shortcuts = [
   'G : Toggle globe mode',
   '/ : Unified search panel',
   'N : News panel',
+  'K : Camera browser (← → to step through feeds)',
   'C : Canary Grid expand/collapse',
   'O : Operational picture (map center)',
   '1-6 : Open/close layer categories',

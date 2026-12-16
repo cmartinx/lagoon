@@ -38,6 +38,7 @@ export const layerZoomConfig: LayerZoomConfig[] = [
   { id: 'gdelt-unrest', minZoom: 4, maxZoom: 22, fadeIn: true, clusterBelow: 8 },
   { id: 'gdelt-disaster', minZoom: 4, maxZoom: 22, fadeIn: true, clusterBelow: 8 },
   { id: 'gdelt-breaking', minZoom: 4, maxZoom: 22, fadeIn: true, clusterBelow: 8 },
+  { id: 'trade-routes', minZoom: 0, maxZoom: 22, fadeIn: false, clusterBelow: 0 },
   { id: 'gdacs-disasters', minZoom: 3, maxZoom: 22, fadeIn: true, clusterBelow: 6 },
 ];
 

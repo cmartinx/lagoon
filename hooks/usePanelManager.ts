@@ -12,6 +12,7 @@ export function usePanelManager() {
   return {
     activePanel,
     openPanel: panelManager.open.bind(panelManager),
+    showPanel: panelManager.show.bind(panelManager),
     closePanel: panelManager.close.bind(panelManager),
     isOpen: panelManager.isOpen.bind(panelManager),
   };

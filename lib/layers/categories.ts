@@ -65,6 +65,7 @@ export const layerCategories: LayerCategory[] = [
     label: 'INFRA',
     shortcut: '5',
     layers: [
+      { id: 'trade-routes', label: 'Trade Routes', defaultOn: true, mobileDefaultOn: true },
       { id: 'bases', label: 'Military Bases', defaultOn: false },
       { id: 'nuclear', label: 'Nuclear', defaultOn: false },
       { id: 'cables', label: 'Undersea Cables', defaultOn: false },

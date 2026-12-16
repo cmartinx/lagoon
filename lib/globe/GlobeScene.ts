@@ -13,6 +13,7 @@ import { createAtmosphere } from '@/lib/globe/GlobeAtmosphere';
 import { createGlobeEarth } from '@/lib/globe/GlobeEarth';
 import { createGlobeGrid } from '@/lib/globe/GlobeGrid';
 import { createStarfield } from '@/lib/globe/GlobeStarfield';
+import { GlobeTradeRoutes } from '@/lib/globe/GlobeTradeRoutes';
 import { latLngToSpherical, sphericalToLatLng, type SphericalView } from '@/lib/globe/GlobeTransition';
 import { clamp } from '@/lib/globe/utils';
 
@@ -52,6 +53,7 @@ export class GlobeScene {
   private atmosphere: THREE.Mesh | null = null;
   private starfield: THREE.Points;
   private grid = createGlobeGrid();
+  private tradeRoutes = new GlobeTradeRoutes();
   private dots = new GlobeDotSystem();
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
@@ -103,6 +105,7 @@ export class GlobeScene {
     this.starfield = createStarfield(options.mobile);
     this.scene.add(this.starfield);
     this.scene.add(this.grid);
+    this.scene.add(this.tradeRoutes.group);
     this.scene.add(this.dots.getGroup());
 
     this.setupInteraction();
@@ -464,6 +467,7 @@ export class GlobeScene {
     this.updateCameraFromSpherical(this.spherical.phi, this.spherical.theta, this.spherical.radius);
     this.animateRings(performance.now());
     this.dots.animate(delta, this.camera, this.canvas.clientHeight || window.innerHeight);
+    if (!this.options.reducedMotion) this.tradeRoutes.animate(delta);
     this.emitHoverPosition();
 
     this.options.onFlyFrame?.(flyFrame);
@@ -611,8 +615,13 @@ export class GlobeScene {
     return sphericalToLatLng(this.spherical.phi, this.spherical.theta);
   }
 
+  setTradeRoutesVisible(visible: boolean) {
+    this.tradeRoutes.setVisible(visible);
+  }
+
   dispose() {
     this.disposed = true;
+    this.tradeRoutes.dispose();
 
     if (this.animationId) {
       window.cancelAnimationFrame(this.animationId);

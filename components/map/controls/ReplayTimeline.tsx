@@ -35,7 +35,7 @@ export function ReplayTimeline({
   const timelineLabel = useMemo(() => formatTimeLabel(cursorMs), [cursorMs]);
 
   return (
-    <div className="replay-timeline tactical-frame tactical-frame-sm">
+    <div className={`replay-timeline tactical-frame tactical-frame-sm ${enabled ? 'is-enabled' : 'is-collapsed'}`}>
       <div className="replay-timeline-top">
         <button
           type="button"
