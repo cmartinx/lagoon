@@ -147,7 +147,13 @@ export function CameraFeedViewer({
 
       <div className="feed-image-container">
         {feedType === 'iframe' && feedUrl ? (
-          <iframe title={title} src={feedUrl} className="h-full w-full border-0" allow="autoplay; fullscreen" />
+          <iframe
+            title={title}
+            src={feedUrl}
+            className="h-full w-full border-0"
+            allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
+            referrerPolicy="strict-origin-when-cross-origin"
+          />
         ) : (
           <img
             src={imageFailed ? '/camera-offline.svg' : effectiveImage}
@@ -170,9 +176,11 @@ export function CameraFeedViewer({
       </div>
 
       <div className="feed-footer">
-        <span>
+        {feedType !== 'iframe' ? (
+          <span>
           LAT {lat.toFixed(4)} LNG {lng.toFixed(4)}
         </span>
+        ) : null}
         <span>SOURCE: {source}</span>
         {position ? (
           <span>
@@ -184,7 +192,7 @@ export function CameraFeedViewer({
             {paused ? '▶ RESUME' : '❚❚ PAUSE'}
           </button>
         ) : null}
-        <span>UPDATED: {lastUpdated ? `${Math.floor((Date.now() - lastUpdated.getTime()) / 1000)}s ago` : '...'} </span>
+        {feedType !== 'iframe' ? <span>UPDATED: {lastUpdated ? `${Math.floor((Date.now() - lastUpdated.getTime()) / 1000)}s ago` : '...'} </span> : null}
       </div>
     </div>
   );

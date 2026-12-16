@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import { CameraPanelContent } from '@/components/panels/CameraPanelContent';
+import { ImpactPanelContent } from '@/components/panels/ImpactPanelContent';
 import { IntelFileContent } from '@/components/panels/IntelFileContent';
 import { NewsPanelContent } from '@/components/panels/NewsPanelContent';
 import { OpsPictureContent } from '@/components/panels/OpsPictureContent';
@@ -62,6 +63,7 @@ interface ContentPanelProps {
 const PANEL_TITLES: Partial<Record<Exclude<PanelType, null>, string>> = {
   'intel-file': 'DETAIL',
   trade: 'TRADE LANES',
+  impact: 'IMPACT',
   cameras: 'CAMERAS',
 };
 
@@ -122,6 +124,7 @@ export function ContentPanel({
           onOpenCamera={(camera, list) => onSelectCamera?.(camera, list)}
         />
       ) : null}
+      {activePanel === 'impact' ? <ImpactPanelContent onFlyTo={(view) => onLocate?.(view)} /> : null}
       {activePanel === 'trade' ? (
         <TradePanelContent
           selectedChokepointId={selectedChokepointId}

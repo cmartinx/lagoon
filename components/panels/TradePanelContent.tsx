@@ -2,7 +2,11 @@
 
 import { useMemo } from 'react';
 
+import { HeadlineList, LiveVideoSection } from '@/components/panels/SituationSections';
+import { Sparkline } from '@/components/ui/Sparkline';
 import { formatChange, formatQuote, useCommodityPrices } from '@/hooks/useCommodityPrices';
+import { useHeadlines } from '@/hooks/useHeadlines';
+import { CHOKEPOINT_KEYWORDS, relatedHeadlines } from '@/lib/news/related';
 import { COMMODITIES, COMMODITY_BY_ID, TRADE_ROUTES } from '@/lib/data/trade-routes';
 import { STRESS_COLOR, STRESS_RADIUS_KM, VESSEL_RADIUS_KM, computeChokepointStatus } from '@/lib/data/trade-stress';
 import { useDataStore } from '@/lib/store/data-store';
@@ -14,25 +18,11 @@ interface TradePanelContentProps {
   onOpenOps: (target: { lat: number; lng: number; radiusKm: number; label: string }) => void;
 }
 
-function Sparkline({ series, color }: { series: number[]; color: string }) {
-  if (series.length < 2) return <span className="trade-spark-empty" />;
-  const min = Math.min(...series);
-  const max = Math.max(...series);
-  const span = max - min || 1;
-  const points = series
-    .map((value, index) => `${((index / (series.length - 1)) * 72).toFixed(1)},${(20 - ((value - min) / span) * 18 - 1).toFixed(1)}`)
-    .join(' ');
-  return (
-    <svg className="trade-spark" viewBox="0 0 72 20" aria-hidden="true">
-      <polyline points={points} fill="none" stroke={color} strokeWidth="1.3" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
 export function TradePanelContent({ selectedChokepointId, onSelectChokepoint, onFlyTo, onOpenOps }: TradePanelContentProps) {
   const mapGeo = useDataStore((state) => state.mapGeo);
   const statuses = useMemo(() => computeChokepointStatus(mapGeo.features), [mapGeo.features]);
   const prices = useCommodityPrices();
+  const headlines = useHeadlines();
   const selected = statuses.find((status) => status.chokepoint.id === selectedChokepointId) ?? null;
 
   return (
@@ -139,6 +129,14 @@ export function TradePanelContent({ selectedChokepointId, onSelectChokepoint, on
                         </ul>
                       </>
                     ) : null}
+
+                    <div className="trade-detail-label">Related headlines</div>
+                    <HeadlineList
+                      headlines={relatedHeadlines(headlines, CHOKEPOINT_KEYWORDS[selected.chokepoint.id] ?? [selected.chokepoint.name])}
+                      emptyText="No loaded headline mentions this area."
+                    />
+
+                    <LiveVideoSection query={`${selected.chokepoint.name} live`} context={selected.chokepoint.name} />
 
                     <button
                       type="button"

@@ -2,6 +2,12 @@
 
 import { useMemo } from 'react';
 
+import { HeadlineList, LiveVideoSection, QuoteRows } from '@/components/panels/SituationSections';
+import { useHeadlines } from '@/hooks/useHeadlines';
+import { useMarketQuotes } from '@/hooks/useMarketQuotes';
+import { computeChokepointStatus } from '@/lib/data/trade-stress';
+import { instrumentsForCommodities, isConflictLayer, isDisasterLayer } from '@/lib/markets/instruments';
+import { keywordsFromText, relatedHeadlines } from '@/lib/news/related';
 import { camerasFromGeo, distanceKm, formatDistance, nearestCameras, type BrowsableCamera } from '@/lib/cameras/browse';
 import { useDataStore } from '@/lib/store/data-store';
 
@@ -26,6 +32,7 @@ interface IntelFileContentProps {
 }
 
 const NEARBY_RADIUS_KM = 150;
+const CHOKEPOINT_REACH_KM = 600;
 
 const LAYER_LABELS: Record<string, string> = {
   conflicts: 'Conflict',
@@ -115,9 +122,34 @@ export function IntelFileContent({ data, onOpenOps, onLocate, onOpenCamera }: In
     );
   }, [dotCameraGeo, hasPosition, lat, lng]);
 
+  const market = useMarketQuotes();
+  const headlines = useHeadlines();
+  const conflict = isConflictLayer(data?.layer);
+  const disaster = isDisasterLayer(data?.layer);
+
+  // A conflict report near a chokepoint brings up the benchmarks for the lanes that run through it.
+  const benchmarkQuotes = useMemo(() => {
+    if (!conflict) return [];
+    const commodities = hasPosition
+      ? computeChokepointStatus([])
+          .filter((status) => distanceKm({ lat, lng }, status.chokepoint) <= CHOKEPOINT_REACH_KM)
+          .flatMap((status) => status.routes.map((route) => route.commodity))
+      : [];
+    const ids = instrumentsForCommodities([...new Set(commodities)], true);
+    return market.quotes.filter((quote) => ids.includes(quote.id));
+  }, [conflict, hasPosition, lat, lng, market.quotes]);
+
+  const locationText = data?.facts?.find((fact) => /location|country|place|region/i.test(fact.label))?.value;
+  const related = useMemo(
+    () => (data && data.layer !== 'news' ? relatedHeadlines(headlines, keywordsFromText(data.title, locationText), 4) : []),
+    [data, headlines, locationText],
+  );
+
   if (!data) {
     return <div className="p-4 text-xs text-text-secondary">Nothing selected. Click any marker on the map.</div>;
   }
+
+  const videoSubject = (locationText ?? data.title).replace(/^.*\bof\b\s*/i, '').slice(0, 50).trim();
 
   const link = safeLink(data.link);
 
@@ -156,6 +188,30 @@ export function IntelFileContent({ data, onOpenOps, onLocate, onOpenCamera }: In
         <a className="intel-card-link" href={link} target="_blank" rel="noopener noreferrer">
           Open source article ↗
         </a>
+      ) : null}
+
+      {benchmarkQuotes.length > 0 ? (
+        <>
+          <div className="intel-card-section">Benchmarks to watch</div>
+          <QuoteRows quotes={benchmarkQuotes} />
+        </>
+      ) : null}
+
+      {related.length > 0 ? (
+        <>
+          <div className="intel-card-section">Related headlines</div>
+          <HeadlineList headlines={related} />
+        </>
+      ) : null}
+
+      {(conflict || disaster) && videoSubject.length >= 3 ? (
+        <>
+          <div className="intel-card-section">Live video</div>
+          <LiveVideoSection
+            query={`${videoSubject} ${disaster ? layerLabel(data.layer).toLowerCase() : ''} live`.replace(/\s+/g, ' ')}
+            context={data.title}
+          />
+        </>
       ) : null}
 
       {hasPosition ? (

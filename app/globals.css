@@ -3660,3 +3660,244 @@ section:has(.content-panel) .canary-expanded .canary-compact {
 .tactical-presets-list {
   max-height: min(62vh, 520px);
 }
+
+/* ── Quotes, headlines, situations, live video ─────────────────────────── */
+
+.quote-rows,
+.headline-list,
+.situation-list,
+.prediction-list,
+.live-video-grid {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quote-rows li {
+  display: grid;
+  grid-template-columns: 1fr 72px 8ch 9ch;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  font-family: var(--font-data), monospace;
+  font-size: 12px;
+  color: #f4f4f5;
+}
+
+.quote-name,
+.quote-change {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.quote-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.quote-name small,
+.quote-change small {
+  font-size: 10px;
+  color: rgba(228, 228, 231, 0.42);
+}
+
+.quote-price,
+.quote-change {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.quote-change.is-up,
+.quote-change small.is-up {
+  color: #34d399;
+}
+
+.quote-change.is-down,
+.quote-change small.is-down {
+  color: #f87171;
+}
+
+.quote-change.is-flat {
+  color: rgba(228, 228, 231, 0.55);
+}
+
+.headline-list {
+  display: grid;
+  gap: 2px;
+}
+
+.headline-list a,
+.headline-list div {
+  display: grid;
+  gap: 2px;
+  padding: 6px 0;
+  font-family: var(--font-ui), sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(244, 244, 245, 0.88);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.headline-list a:hover {
+  color: #a7f3d0;
+}
+
+.headline-list small {
+  font-family: var(--font-data), monospace;
+  font-size: 10px;
+  color: rgba(228, 228, 231, 0.42);
+}
+
+.situation-list {
+  display: grid;
+  gap: 14px;
+}
+
+.situation-card {
+  display: grid;
+  gap: 9px;
+  padding: 12px 12px 14px 14px;
+  background: rgba(255, 255, 255, 0.025);
+  border-left: 2px solid #34d399;
+}
+
+.situation-kind {
+  font-size: 9px;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+
+.situation-title {
+  justify-self: start;
+  text-align: left;
+  font-family: var(--font-ui), sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  color: #f4f4f5;
+}
+
+.situation-title:hover {
+  color: #a7f3d0;
+}
+
+.situation-detail {
+  font-size: 11px;
+  line-height: 1.55;
+  color: rgba(228, 228, 231, 0.65);
+}
+
+.tape-group {
+  margin-bottom: 14px;
+}
+
+.prediction-list li {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 8px 0 10px;
+  font-family: var(--font-ui), sans-serif;
+  font-size: 12px;
+  line-height: 1.4;
+  color: rgba(244, 244, 245, 0.85);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.prediction-list strong {
+  flex: none;
+  font-family: var(--font-data), monospace;
+  font-weight: 500;
+  color: #f4f4f5;
+}
+
+.prediction-list i {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  background: #34d399;
+}
+
+.live-video {
+  display: grid;
+  gap: 8px;
+}
+
+.live-video-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+}
+
+.live-video-grid button {
+  display: grid;
+  gap: 4px;
+  width: 100%;
+  text-align: left;
+}
+
+.live-video-thumb {
+  position: relative;
+  display: block;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  background: #050505;
+  outline: 1px solid rgba(255, 255, 255, 0.08);
+  transition: outline-color 0.15s ease;
+}
+
+.live-video-grid button:hover .live-video-thumb {
+  outline-color: #34d399;
+}
+
+.live-video-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.live-video-thumb em {
+  position: absolute;
+  top: 5px;
+  left: 5px;
+  padding: 1px 5px;
+  font-family: var(--font-data), monospace;
+  font-size: 9px;
+  font-style: normal;
+  letter-spacing: 0.14em;
+  color: #fff;
+  background: #dc2626;
+}
+
+.live-video-grid strong {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-family: var(--font-ui), sans-serif;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: #f4f4f5;
+}
+
+.live-video-grid small {
+  font-family: var(--font-data), monospace;
+  font-size: 10px;
+  color: rgba(228, 228, 231, 0.45);
+}
+
+/* The video player docks beside the camera viewer so both can be open, and its player stays clickable. */
+.camera-dock.is-video .camera-feed-viewer {
+  top: 112px;
+  left: auto;
+  right: 436px;
+  z-index: 570;
+}
+
+.camera-dock.is-video .feed-static-overlay {
+  display: none;
+}

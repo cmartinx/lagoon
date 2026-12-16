@@ -13,6 +13,7 @@ const shortcuts = [
   'K : Camera browser (← → to step through feeds)',
   'Shift+K : Camera wall for the current area',
   'T : Trade lanes, benchmarks and chokepoints',
+  'I : Impact: situations with markets, headlines and live video',
   'Alt/Option+1-9 : Jump to a saved view',
   'C : Canary Grid expand/collapse',
   'O : Operational picture (map center)',

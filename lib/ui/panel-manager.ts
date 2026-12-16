@@ -1,4 +1,4 @@
-export type PanelType = 'news' | 'ops-picture' | 'intel-file' | 'settings' | 'search' | 'cameras' | 'trade' | null;
+export type PanelType = 'news' | 'ops-picture' | 'intel-file' | 'settings' | 'search' | 'cameras' | 'trade' | 'impact' | null;
 
 type Listener = (panel: PanelType) => void;
 

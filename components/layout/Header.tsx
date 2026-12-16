@@ -13,6 +13,7 @@ interface HeaderProps {
   onOpenSearch: () => void;
   onOpenCameras?: () => void;
   onOpenTrade?: () => void;
+  onOpenImpact?: () => void;
   onShare?: () => void;
   shareState?: 'idle' | 'capturing' | 'copied' | 'error';
   viewMode: ViewMode;
@@ -40,6 +41,7 @@ export function Header({
   onOpenSearch,
   onOpenCameras,
   onOpenTrade,
+  onOpenImpact,
   onShare,
   shareState = 'idle',
   viewMode,
@@ -99,13 +101,13 @@ export function Header({
     <header className="fixed left-0 right-0 top-0 z-40 flex h-9 shrink-0 items-center justify-between border-b border-emerald-500/30 bg-black/80 px-4 backdrop-blur-sm">
       <div className="data-font text-sm font-bold tracking-[0.15em] text-emerald-400">LAGOON</div>
 
-      <div className="data-font cursor-default text-[10px] tracking-wider text-emerald-300/70 transition-colors hover:text-emerald-100/90">
+      <div className="data-font hidden cursor-default whitespace-nowrap text-[10px] tracking-wider text-emerald-300/70 transition-colors hover:text-emerald-100/90 min-[1500px]:block">
         {Math.abs(coords.lat).toFixed(4)}°{coords.lat >= 0 ? 'N' : 'S'}&nbsp;&nbsp;
         {Math.abs(coords.lng).toFixed(4)}°{coords.lng >= 0 ? 'E' : 'W'}&nbsp;&nbsp;Z{zoom.toFixed(1)}
       </div>
 
       <div className="flex items-center gap-2">
-        <div className="data-font flex items-center gap-2 text-[10px] font-medium tracking-[0.02em]">
+        <div className="data-font flex items-center gap-2 whitespace-nowrap text-[10px] font-medium tracking-[0.02em]">
           <HeaderStat label="FIRES" value={stats.fires} />
           <span className="text-emerald-700/40">·</span>
           <HeaderStat label="QUAKES" value={stats.quakes} />
@@ -136,14 +138,14 @@ export function Header({
           </span>
         </div>
 
-        <div className="hidden xl:block">
+        <div className="hidden min-[1700px]:block">
           <SourceHealthStrip />
         </div>
 
         <button
           type="button"
           onClick={onOpenCameras}
-          className="data-font rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+          className="data-font whitespace-nowrap rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
         >
           CAMERAS <span className="text-emerald-600/70">K</span>
         </button>
@@ -151,15 +153,23 @@ export function Header({
         <button
           type="button"
           onClick={onOpenTrade}
-          className="data-font rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+          className="data-font whitespace-nowrap rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
         >
           TRADE <span className="text-emerald-600/70">T</span>
         </button>
 
         <button
           type="button"
+          onClick={onOpenImpact}
+          className="data-font whitespace-nowrap rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+        >
+          IMPACT <span className="text-emerald-600/70">I</span>
+        </button>
+
+        <button
+          type="button"
           onClick={onOpenSearch}
-          className="data-font rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+          className="data-font whitespace-nowrap rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
         >
           SEARCH <span className="text-emerald-600/70">/</span>
         </button>
@@ -168,7 +178,7 @@ export function Header({
           onClick={onShare}
           disabled={shareState === 'capturing'}
           className={cn(
-            'data-font rounded-none border px-2 py-0.5 text-[10px] transition-colors',
+            'data-font whitespace-nowrap rounded-none border px-2 py-0.5 text-[10px] transition-colors',
             shareState === 'copied'
               ? 'border-emerald-600/50 bg-emerald-500/10 text-emerald-300'
               : shareState === 'error'
@@ -188,7 +198,7 @@ export function Header({
         >
           GLOBE <span className="text-emerald-600/70">G</span>
         </button>
-        <div className="data-font ml-2 text-[10px] text-emerald-300/60">{utcNow}</div>
+        <div className="data-font ml-2 hidden whitespace-nowrap text-[10px] text-emerald-300/60 lg:block">{utcNow}</div>
       </div>
     </header>
   );

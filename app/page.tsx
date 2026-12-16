@@ -8,6 +8,7 @@ import { CameraWall } from '@/components/panels/CameraWall';
 import { GlobeView } from '@/components/globe/GlobeView';
 import { camerasFromGeo, nearestCameras, type BrowsableCamera } from '@/lib/cameras/browse';
 import { useDataStore } from '@/lib/store/data-store';
+import { useLiveVideo, youtubeEmbedUrl } from '@/lib/ui/live-video';
 import { Header } from '@/components/layout/Header';
 import { PwaRegister } from '@/components/layout/PwaRegister';
 import { TacticalOverlays } from '@/components/layout/TacticalOverlays';
@@ -130,6 +131,8 @@ export default function HomePage() {
   const cameras = useMemo(() => camerasFromGeo(dotCameraGeo), [dotCameraGeo]);
   const [cameraSession, setCameraSession] = useState<{ list: BrowsableCamera[]; index: number } | null>(null);
   const [requestedLayer, setRequestedLayer] = useState<{ key: 'cameras'; nonce: number } | null>(null);
+  const liveVideo = useLiveVideo((state) => state.nowPlaying);
+  const closeLiveVideo = useLiveVideo((state) => state.close);
   const [cameraWall, setCameraWall] = useState<{ list: BrowsableCamera[]; title: string } | null>(null);
   const [selectedChokepointId, setSelectedChokepointId] = useState<string | null>(null);
   const activeCamera = cameraSession ? cameraSession.list[cameraSession.index] ?? null : null;
@@ -291,6 +294,7 @@ export default function HomePage() {
     onToggleCameras: () => (activePanel === 'cameras' ? closePanel() : openCameraBrowser()),
     onOpenCameraWall: openCameraWall,
     onToggleTrade: () => openPanel('trade'),
+    onToggleImpact: () => openPanel('impact'),
     onToggleCanary: () => setCanaryExpanded((current) => !current),
     onCycleViewMode: () => setViewMode((current) => cycleViewMode(current)),
     onResetViewMode: () => setViewMode('normal'),
@@ -301,6 +305,11 @@ export default function HomePage() {
     onEscape: () => {
       if (cameraWall) {
         setCameraWall(null);
+        return;
+      }
+
+      if (liveVideo) {
+        closeLiveVideo();
         return;
       }
 
@@ -425,6 +434,7 @@ export default function HomePage() {
             onOpenSearch={() => openPanel('search')}
             onOpenCameras={openCameraBrowser}
             onOpenTrade={() => openPanel('trade')}
+            onOpenImpact={() => openPanel('impact')}
             onShare={() => {
               void handleShare();
             }}
@@ -521,6 +531,23 @@ export default function HomePage() {
                 setPendingMapView({ lat: camera.lat, lng: camera.lng, zoom: Math.max(mapView.zoom, 11) });
               }}
             />
+
+            {liveVideo ? (
+              <div className="camera-dock is-video">
+                <CameraFeedViewer
+                  open
+                  cameraId={liveVideo.videoId}
+                  title={liveVideo.title}
+                  subtitle={`${liveVideo.channel} · re: ${liveVideo.context}`}
+                  lat={0}
+                  lng={0}
+                  source={`YouTube · ${liveVideo.channel} · unverified third-party stream`}
+                  feedUrl={youtubeEmbedUrl(liveVideo.videoId)}
+                  feedType="iframe"
+                  onClose={closeLiveVideo}
+                />
+              </div>
+            ) : null}
 
             {cameraWall ? (
               <CameraWall

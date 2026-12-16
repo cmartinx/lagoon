@@ -64,6 +64,7 @@ Optional live-source keys:
 - `BROADCASTIFY_API_KEY`
 - `WAQI_API_TOKEN`
 - `KV_REST_API_URL` / `KV_REST_API_TOKEN` (persistent share snapshots; in-memory without them)
+- `YOUTUBE_API_KEY` (live video search; YouTube Data API v3, about 100 searches a day on a default project)
 - `NEXT_PUBLIC_SITE_URL`
 - `NEXT_PUBLIC_ENABLE_PWA`
 - `RELAY_SERVER_URL`
