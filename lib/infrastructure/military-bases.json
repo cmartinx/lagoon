@@ -1,0 +1,53 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "base-andrews",
+      "geometry": { "type": "Point", "coordinates": [-76.8669, 38.8108] },
+      "properties": {
+        "name": "Joint Base Andrews",
+        "branch": "Air Force",
+        "country": "US",
+        "alertRadiusKm": 100,
+        "criticalRadiusKm": 30
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "base-ramstein",
+      "geometry": { "type": "Point", "coordinates": [7.6003, 49.4369] },
+      "properties": {
+        "name": "Ramstein Air Base",
+        "branch": "Air Force",
+        "country": "DE",
+        "alertRadiusKm": 100,
+        "criticalRadiusKm": 30
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "base-aludeid",
+      "geometry": { "type": "Point", "coordinates": [51.3147, 25.1178] },
+      "properties": {
+        "name": "Al Udeid Air Base",
+        "branch": "Air Force",
+        "country": "QA",
+        "alertRadiusKm": 100,
+        "criticalRadiusKm": 30
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "base-norfolk",
+      "geometry": { "type": "Point", "coordinates": [-76.3305, 36.9461] },
+      "properties": {
+        "name": "Naval Station Norfolk",
+        "branch": "Navy",
+        "country": "US",
+        "alertRadiusKm": 100,
+        "criticalRadiusKm": 30
+      }
+    }
+  ]
+}

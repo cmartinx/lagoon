@@ -1,0 +1,35 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "cable-ae1",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [32.5325, 29.9668],
+          [43.2, 11.59],
+          [55.27, 25.2],
+          [73.8, 18.9]
+        ]
+      },
+      "properties": {
+        "name": "AAE-1",
+        "status": "active",
+        "alertRadiusKm": 50,
+        "criticalRadiusKm": 20
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "landing-djibouti",
+      "geometry": { "type": "Point", "coordinates": [43.1456, 11.5721] },
+      "properties": {
+        "name": "Djibouti Landing Point",
+        "kind": "landing-point",
+        "alertRadiusKm": 50,
+        "criticalRadiusKm": 15
+      }
+    }
+  ]
+}

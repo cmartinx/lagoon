@@ -1,0 +1,30 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "pipe-nordstream-route",
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [[12.0, 54.0], [18.5, 55.0], [22.0, 59.0], [28.0, 60.0]]
+      },
+      "properties": {
+        "name": "Nord Stream Corridor",
+        "status": "inactive",
+        "alertRadiusKm": 25,
+        "criticalRadiusKm": 8
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "lng-freeport",
+      "geometry": { "type": "Point", "coordinates": [-95.1309, 28.9496] },
+      "properties": {
+        "name": "Freeport LNG Terminal",
+        "status": "operational",
+        "alertRadiusKm": 25,
+        "criticalRadiusKm": 8
+      }
+    }
+  ]
+}

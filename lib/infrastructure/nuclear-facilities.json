@@ -1,0 +1,31 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "id": "nuke-zaporizhzhia",
+      "geometry": { "type": "Point", "coordinates": [34.585, 47.511] },
+      "properties": {
+        "name": "Zaporizhzhia Nuclear Power Plant",
+        "status": "operational",
+        "country": "UA",
+        "capacityMW": 5700,
+        "alertRadiusKm": 200,
+        "criticalRadiusKm": 60
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "nuke-bushehr",
+      "geometry": { "type": "Point", "coordinates": [50.885, 28.829] },
+      "properties": {
+        "name": "Bushehr Nuclear Power Plant",
+        "status": "operational",
+        "country": "IR",
+        "capacityMW": 1024,
+        "alertRadiusKm": 200,
+        "criticalRadiusKm": 60
+      }
+    }
+  ]
+}
