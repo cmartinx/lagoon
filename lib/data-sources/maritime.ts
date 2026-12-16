@@ -54,31 +54,34 @@ export const maritimeSource: DataSource = {
         if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
 
         const type = String(vessel.TYPE ?? 'unknown').toLowerCase();
-        const isDark = toNumber(vessel.SPEED, 0) <= 0;
+        // Zero speed only means the vessel is not moving (anchored or berthed); it says nothing about its transponder.
+        const isStationary = toNumber(vessel.SPEED, 0) <= 0;
+        const isSample = String(vessel.MMSI ?? '').startsWith('fallback-');
 
         return makePointFeature(String(vessel.MMSI ?? `vessel-${idx}`), lng, lat, {
           layerId: 'maritime',
           sourceId: 'maritime',
-          vesselName: vessel.SHIPNAME ?? 'Unknown vessel',
+          vesselName: isSample ? `Sample · ${vessel.SHIPNAME ?? 'vessel'}` : vessel.SHIPNAME ?? 'Unknown vessel',
+          sample: isSample || undefined,
           speed: toNumber(vessel.SPEED, 0),
           heading: toNumber(vessel.COURSE, 0),
           vesselType: type,
-          aisOff: isDark,
+          aisOff: isStationary,
           color:
-            type.includes('mil') ? '#ef4444' : type.includes('tank') ? '#3b82f6' : type.includes('fish') ? '#22c55e' : '#94a3b8',
+            type.includes('mil') ? '#ef4444' : type.includes('tank') ? '#fbbf24' : type.includes('fish') ? '#22c55e' : '#a1a1aa',
         });
       })
       .filter((feature): feature is GeoJSON.Feature => Boolean(feature));
 
-    const darkShips = features.filter((feature) => feature.properties?.aisOff).length;
+    const darkShips = features.filter((feature) => feature.properties?.aisOff && !feature.properties?.sample).length;
 
     const alerts = darkShips
       ? [
           makeAlert({
             id: 'maritime-dark-ships',
             severity: darkShips >= 10 ? 'high' : 'medium',
-            title: 'AIS dark-ship detections',
-            description: `${darkShips} vessels reporting zero-speed / potential blackout in monitored zones.`,
+            title: 'Stationary vessels in monitored zones',
+            description: `${darkShips} vessels reporting zero speed (anchored, berthed or waiting).`,
             source: 'Maritime AIS',
           }),
         ]

@@ -15,7 +15,8 @@ import { createGlobeGrid } from '@/lib/globe/GlobeGrid';
 import { createStarfield } from '@/lib/globe/GlobeStarfield';
 import { GlobeTradeRoutes } from '@/lib/globe/GlobeTradeRoutes';
 import { latLngToSpherical, sphericalToLatLng, type SphericalView } from '@/lib/globe/GlobeTransition';
-import { clamp } from '@/lib/globe/utils';
+import { clamp, latLngToVector3 } from '@/lib/globe/utils';
+import { subsolarPoint } from '@/lib/geo/sun';
 
 interface GlobeSceneOptions {
   mobile: boolean;
@@ -80,6 +81,8 @@ export class GlobeScene {
   private autoRotate = true;
   private autoRotateSpeed = 0.0003;
   private homeRadius = DEFAULT_SPHERICAL.radius;
+  private sun: THREE.DirectionalLight | null = null;
+  private lastSunUpdate = 0;
   private disposed = false;
 
   constructor(canvas: HTMLCanvasElement, options: GlobeSceneOptions) {
@@ -113,16 +116,26 @@ export class GlobeScene {
   }
 
   private setupLighting() {
-    const ambient = new THREE.AmbientLight(0x3a3f3c, 0.45);
+    const ambient = new THREE.AmbientLight(0x5c6862, 1.05);
     this.scene.add(ambient);
 
+    // The sun must stay the first directional light: the Earth shader reads it for the day/night line.
     const sun = new THREE.DirectionalLight(0xffffff, 1.2);
-    sun.position.set(5, 3, 5);
     this.scene.add(sun);
+    this.sun = sun;
+    this.updateSun();
 
     const fill = new THREE.DirectionalLight(0x2a3a34, 0.15);
     fill.position.set(-2, -3, -1);
     this.scene.add(fill);
+  }
+
+  // Put the light where the sun really is, so daylight and city lights match the actual time.
+  private updateSun() {
+    if (!this.sun) return;
+    const { lat, lng } = subsolarPoint();
+    this.sun.position.copy(latLngToVector3(lat, lng, 0).multiplyScalar(10));
+    this.lastSunUpdate = performance.now();
   }
 
   private configureTexture(texture: THREE.Texture, options?: { isColor?: boolean; highRes?: boolean }) {
@@ -468,6 +481,7 @@ export class GlobeScene {
     this.animateRings(performance.now());
     this.dots.animate(delta, this.camera, this.canvas.clientHeight || window.innerHeight);
     if (!this.options.reducedMotion) this.tradeRoutes.animate(delta);
+    if (performance.now() - this.lastSunUpdate > 60_000) this.updateSun();
     this.emitHoverPosition();
 
     this.options.onFlyFrame?.(flyFrame);

@@ -17,6 +17,8 @@ interface KeyboardShortcutsOptions {
   onToggleCanary?: () => void;
   onToggleNews?: () => void;
   onToggleCameras?: () => void;
+  onOpenCameraWall?: () => void;
+  onToggleTrade?: () => void;
   onToggleMarket?: () => void;
   onCycleViewMode?: () => void;
   onResetViewMode?: () => void;
@@ -102,10 +104,17 @@ export function useKeyboardShortcuts(options: KeyboardShortcutsOptions) {
         case 'n':
           options.onToggleNews?.();
           break;
+        case 't':
+          options.onToggleTrade?.();
+          break;
         case 'k':
           // Stop the keystroke landing in the camera search box that this opens.
           event.preventDefault();
-          options.onToggleCameras?.();
+          if (event.shiftKey) {
+            options.onOpenCameraWall?.();
+          } else {
+            options.onToggleCameras?.();
+          }
           break;
         case 'm':
           options.onToggleMarket?.();

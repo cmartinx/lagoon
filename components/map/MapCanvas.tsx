@@ -22,6 +22,10 @@ import { layerZoomConfigById, type LayerZoomConfig } from '@/lib/layers/zoom-con
 import { useDataStore } from '@/lib/store/data-store';
 import { loadPreferences, savePreferences } from '@/lib/state/layer-preferences';
 import { chokepointsFeatureCollection, tradeRoutesFeatureCollection } from '@/lib/data/trade-routes';
+import { computeChokepointStatus, tradeGeoWithStress } from '@/lib/data/trade-stress';
+import { nightPolygon } from '@/lib/geo/sun';
+import { formatChange, formatQuote, getCachedQuote } from '@/hooks/useCommodityPrices';
+import type { CommodityId } from '@/lib/data/trade-routes';
 import { cn, toNumber } from '@/lib/utils';
 import type { ViewMode } from '@/lib/view-mode';
 
@@ -41,11 +45,15 @@ interface MapCanvasProps {
     source: string;
     timestamp: string;
     description: string;
+    layer?: string;
+    facts?: Array<{ label: string; value: string }>;
+    link?: string;
     lat?: number;
     lng?: number;
   }) => void;
   onOpenOpsAtCenter?: (target: { lat: number; lng: number; radiusKm: number; label?: string }) => void;
   onCameraSelect?: (camera: MapCameraSelection) => void;
+  onChokepointSelect?: (chokepointId: string) => void;
   // Lets the page switch a layer on from outside the map (e.g. opening the camera browser).
   requestedLayer?: { key: LayerToggleKey; nonce: number } | null;
   onLayerInteracted?: () => void;
@@ -383,6 +391,61 @@ function safeSetPaint(map: MapBoxMap, layerId: string, property: string, value: 
   }
 }
 
+// Fields that are plumbing or already shown elsewhere on the intel card.
+const INTEL_HIDDEN_KEYS = new Set([
+  'layerId', 'sourceId', 'source', 'title', 'name', 'place', 'color', 'id', 'url', 'link', 'imageUrl', 'snapshot',
+  'embed', 'icon', 'cluster', 'cluster_id', 'point_count', 'point_count_abbreviated', 'refreshSeconds', 'sample',
+]);
+
+const INTEL_LABELS: Record<string, string> = {
+  eventType: 'Event type', fatalities: 'Fatalities', magnitude: 'Magnitude', depth: 'Depth (km)', frp: 'Fire radiative power',
+  confidence: 'Confidence', vesselName: 'Vessel', vesselType: 'Vessel type', speed: 'Speed', heading: 'Heading',
+  aisOff: 'Stationary', callsign: 'Callsign', altitude: 'Altitude', country: 'Country', location: 'Location',
+  notes: 'Notes', time: 'Time', date: 'Date', lastUpdated: 'Last updated', badRatio: 'Jamming ratio', level: 'Level',
+};
+
+function tradeQuoteLine(commodity: string): string {
+  const quote = getCachedQuote(commodity as CommodityId);
+  if (!quote) return '';
+  return `<div class="tac-popup-meta">${escapeHtml(quote.name)}: ${escapeHtml(formatQuote(quote))} ${escapeHtml(formatChange(quote.changePct))}</div>`;
+}
+
+function intelLabel(key: string): string {
+  if (INTEL_LABELS[key]) return INTEL_LABELS[key];
+  const spaced = key.replace(/[_-]+/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase();
+  return spaced.charAt(0).toUpperCase() + spaced.slice(1);
+}
+
+function intelValue(key: string, value: unknown): string {
+  if (typeof value === 'boolean') return value ? 'Yes' : 'No';
+  if (typeof value === 'number') {
+    // Epoch milliseconds read better as a date.
+    if (value > 946_684_800_000 && value < 4_102_444_800_000) return new Date(value).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+    return Number.isInteger(value) ? value.toLocaleString() : value.toLocaleString(undefined, { maximumFractionDigits: 2 });
+  }
+  const text = String(value);
+  return text.length > 220 ? `${text.slice(0, 217)}…` : text;
+}
+
+function intelFacts(props: Record<string, unknown>): Array<{ label: string; value: string }> {
+  return Object.entries(props)
+    .filter(([key, value]) => !INTEL_HIDDEN_KEYS.has(key) && value !== null && value !== undefined && value !== '')
+    .filter(([, value]) => typeof value !== 'object')
+    .slice(0, 14)
+    .map(([key, value]) => ({ label: intelLabel(key), value: intelValue(key, value) }));
+}
+
+// Use the event's own time when it has one; "now" only as a last resort.
+function intelTimestamp(props: Record<string, unknown>): string {
+  for (const key of ['time', 'timestamp', 'date', 'lastUpdated', 'updated']) {
+    const raw = props[key];
+    if (typeof raw !== 'number' && typeof raw !== 'string') continue;
+    const parsed = new Date(raw);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getFullYear() > 2000) return parsed.toISOString();
+  }
+  return new Date().toISOString();
+}
+
 // Graphite basemap. Land must sit clearly above water in brightness or the continents disappear;
 // coastlines and borders carry the green accent so geography reads at a glance.
 const BASEMAP = {
@@ -516,6 +579,7 @@ export function MapCanvas({
   onOpenOpsAtCenter,
   onLayerInteracted,
   onCameraSelect,
+  onChokepointSelect,
   requestedLayer,
 }: MapCanvasProps) {
   const mapboxRef = useRef<any>(null);
@@ -530,6 +594,8 @@ export function MapCanvas({
   const onOpenOpsAtCenterRef = useRef(onOpenOpsAtCenter);
   const onCameraSelectRef = useRef(onCameraSelect);
   const tradeDashTimerRef = useRef<number | null>(null);
+  const nightTimerRef = useRef<number | null>(null);
+  const onChokepointSelectRef = useRef(onChokepointSelect);
   const togglesRef = useRef<Record<LayerToggleKey, boolean>>(buildDefaultToggles(false));
   const effectMarkersRef = useRef<Marker[]>([]);
   const effectDebounceRef = useRef<number | null>(null);
@@ -1079,6 +1145,10 @@ export function MapCanvas({
   }, [onCameraSelect]);
 
   useEffect(() => {
+    onChokepointSelectRef.current = onChokepointSelect;
+  }, [onChokepointSelect]);
+
+  useEffect(() => {
     if (!requestedLayer) return;
     setToggles((current) => (current[requestedLayer.key] ? current : { ...current, [requestedLayer.key]: true }));
   }, [requestedLayer]);
@@ -1330,6 +1400,25 @@ export function MapCanvas({
         ensureRadarLayer(map, 'https://tilecache.rainviewer.com/v2/radar/0/256/{z}/{x}/{y}/6/1_1.png');
         ensureConnectionLayer(map);
 
+        // Night side of the planet, from the real sun position, refreshed every minute.
+        try {
+          map.addSource('lagoon-night', { type: 'geojson', data: nightPolygon() });
+          map.addLayer(
+            {
+              id: 'lagoon-night-shade',
+              type: 'fill',
+              source: 'lagoon-night',
+              paint: { 'fill-color': '#000000', 'fill-opacity': 0.34, 'fill-antialias': false },
+            } as never,
+            map.getLayer('lagoon-coastline') ? 'lagoon-coastline' : undefined,
+          );
+          nightTimerRef.current = window.setInterval(() => {
+            (map.getSource('lagoon-night') as GeoJSONSource | undefined)?.setData(nightPolygon());
+          }, 60_000);
+        } catch (error) {
+          console.warn('[MAP] night shade skipped —', error instanceof Error ? error.message : error);
+        }
+
         // Commodity trade lanes: a soft glow, a steady line, and a dashed layer whose dashes march
         // along the lane to show direction of flow. Fanned out by commodity so shared lanes stay legible.
         try {
@@ -1377,7 +1466,8 @@ export function MapCanvas({
               source: 'lagoon-trade-routes',
               layout: { 'line-join': 'round', visibility: 'none' },
               paint: {
-                'line-color': ['get', 'color'],
+                // A lane running through a disrupted chokepoint turns red.
+                'line-color': ['match', ['get', 'stress'], 'disrupted', '#ef4444', ['get', 'color']],
                 'line-width': ['interpolate', ['linear'], ['zoom'], 0, 1.3, 6, 2.4],
                 'line-opacity': 0.95,
                 'line-dasharray': [0, 4, 3],
@@ -1395,8 +1485,8 @@ export function MapCanvas({
               paint: {
                 'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 3.5, 6, 7],
                 'circle-color': 'rgba(10, 10, 10, 0.9)',
-                'circle-stroke-color': '#f4f4f5',
-                'circle-stroke-width': 1.4,
+                'circle-stroke-color': ['coalesce', ['get', 'stressColor'], '#f4f4f5'],
+                'circle-stroke-width': ['match', ['get', 'stress'], 'disrupted', 2.6, 'watch', 2, 1.4],
               },
             } as never,
             tradeBefore,
@@ -1468,7 +1558,7 @@ export function MapCanvas({
               event.lngLat,
               `<div class="tac-popup-source">TRADE LANE · INDICATIVE</div>
                <div class="tac-popup-main" style="color:${escapeHtml(String(props.color ?? '#f4f4f5'))}">${escapeHtml(String(props.commodityLabel ?? 'Commodity'))}</div>
-               <div class="tac-popup-meta">${escapeHtml(String(props.from ?? ''))} → ${escapeHtml(String(props.to ?? ''))}</div>`,
+               <div class="tac-popup-meta">${escapeHtml(String(props.from ?? ''))} → ${escapeHtml(String(props.to ?? ''))}</div>${tradeQuoteLine(String(props.commodity ?? ''))}${props.stress === 'disrupted' ? '<div class="tac-popup-meta" style="color:#ef4444">RUNS THROUGH A DISRUPTED CHOKEPOINT</div>' : ''}`,
             );
           });
           map.on('mouseleave', 'trade-routes-glow', hideTradePopup);
@@ -1478,10 +1568,15 @@ export function MapCanvas({
               event.lngLat,
               `<div class="tac-popup-source">CHOKEPOINT</div>
                <div class="tac-popup-main">${escapeHtml(String(props.name ?? ''))}</div>
-               <div class="tac-popup-meta">${escapeHtml(String(props.note ?? ''))}</div>`,
+               <div class="tac-popup-meta">${escapeHtml(String(props.note ?? ''))}</div>
+               <div class="tac-popup-meta" style="color:${escapeHtml(String(props.stressColor ?? '#34d399'))}">${escapeHtml(String(props.stress ?? 'calm').toUpperCase())} · ${Number(props.eventCount ?? 0)} conflict reports nearby · click for detail</div>`,
             );
           });
           map.on('mouseleave', 'trade-chokepoints', hideTradePopup);
+          map.on('click', 'trade-chokepoints', (event) => {
+            const id = (event.features?.[0]?.properties as Record<string, unknown> | undefined)?.chokepointId;
+            if (typeof id === 'string') onChokepointSelectRef.current?.(id);
+          });
         } catch (error) {
           console.warn('[MAP] trade lanes skipped —', error instanceof Error ? error.message : error);
         }
@@ -1579,14 +1674,13 @@ export function MapCanvas({
 
           onMapIntelSelectRef.current?.({
             id: String(feature.id ?? `${Date.now()}`),
-            title: String(props.title ?? props.place ?? props.event ?? props.vesselName ?? props.name ?? 'Event'),
-            source: String(props.sourceId ?? 'Lagoon'),
-            timestamp: new Date().toISOString(),
-            description: Object.entries(props)
-              .filter(([key]) => !['layerId', 'sourceId', 'title', 'name', 'place'].includes(key))
-              .slice(0, 12)
-              .map(([key, value]) => `${key}: ${String(value)}`)
-              .join(' | '),
+            title: String(props.title ?? props.place ?? props.event ?? props.vesselName ?? props.name ?? props.eventType ?? 'Event'),
+            source: String(props.source ?? props.sourceId ?? 'Lagoon'),
+            timestamp: intelTimestamp(props),
+            description: '',
+            layer: layerId,
+            facts: intelFacts(props),
+            link: typeof props.url === 'string' ? props.url : typeof props.link === 'string' ? props.link : undefined,
             lat: coordinates?.[1],
             lng: coordinates?.[0],
           });
@@ -1950,6 +2044,10 @@ export function MapCanvas({
         window.clearInterval(tradeDashTimerRef.current);
         tradeDashTimerRef.current = null;
       }
+      if (nightTimerRef.current) {
+        window.clearInterval(nightTimerRef.current);
+        nightTimerRef.current = null;
+      }
       clearVisualEffectMarkers();
       readyRef.current = false;
       mapRef.current?.remove();
@@ -2001,6 +2099,16 @@ export function MapCanvas({
     const timer = window.setTimeout(() => map.resize(), 120);
     return () => window.clearTimeout(timer);
   }, [ready, panelOpen]);
+
+  // Fold live conflict reports into the trade lanes and chokepoints whenever the event data changes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+
+    const { routes, chokepoints } = tradeGeoWithStress(computeChokepointStatus(geo.features));
+    (map.getSource('lagoon-trade-routes') as GeoJSONSource | undefined)?.setData(routes);
+    (map.getSource('lagoon-trade-chokepoints') as GeoJSONSource | undefined)?.setData(chokepoints);
+  }, [geo.features, ready]);
 
   useEffect(() => {
     const map = mapRef.current;

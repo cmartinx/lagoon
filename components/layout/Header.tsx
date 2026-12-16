@@ -12,6 +12,7 @@ interface HeaderProps {
   zoom: number;
   onOpenSearch: () => void;
   onOpenCameras?: () => void;
+  onOpenTrade?: () => void;
   onShare?: () => void;
   shareState?: 'idle' | 'capturing' | 'copied' | 'error';
   viewMode: ViewMode;
@@ -38,6 +39,7 @@ export function Header({
   zoom,
   onOpenSearch,
   onOpenCameras,
+  onOpenTrade,
   onShare,
   shareState = 'idle',
   viewMode,
@@ -144,6 +146,14 @@ export function Header({
           className="data-font rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
         >
           CAMERAS <span className="text-emerald-600/70">K</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenTrade}
+          className="data-font rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+        >
+          TRADE <span className="text-emerald-600/70">T</span>
         </button>
 
         <button

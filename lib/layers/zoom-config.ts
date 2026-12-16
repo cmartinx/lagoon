@@ -17,7 +17,7 @@ export const layerZoomConfig: LayerZoomConfig[] = [
   { id: 'radar', minZoom: 3, maxZoom: 22, fadeIn: true, clusterBelow: 0 },
   { id: 'cables', minZoom: 2, maxZoom: 22, fadeIn: true, clusterBelow: 0 },
   { id: 'flights', minZoom: 5, maxZoom: 22, fadeIn: true, clusterBelow: 0 },
-  { id: 'maritime', minZoom: 5, maxZoom: 22, fadeIn: true, clusterBelow: 7 },
+  { id: 'maritime', minZoom: 3, maxZoom: 22, fadeIn: true, clusterBelow: 7 },
   { id: 'bases', minZoom: 4, maxZoom: 22, fadeIn: true, clusterBelow: 5 },
   { id: 'nuclear', minZoom: 3, maxZoom: 22, fadeIn: true, clusterBelow: 0 },
   { id: 'pipelines', minZoom: 5, maxZoom: 22, fadeIn: true, clusterBelow: 0 },

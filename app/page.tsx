@@ -4,6 +4,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CameraFeedViewer } from '@/components/globe/CameraFeedViewer';
+import { CameraWall } from '@/components/panels/CameraWall';
 import { GlobeView } from '@/components/globe/GlobeView';
 import { camerasFromGeo, nearestCameras, type BrowsableCamera } from '@/lib/cameras/browse';
 import { useDataStore } from '@/lib/store/data-store';
@@ -58,6 +59,9 @@ interface IntelData {
   source: string;
   timestamp: string;
   description: string;
+  layer?: string;
+  facts?: Array<{ label: string; value: string }>;
+  link?: string;
   lat?: number;
   lng?: number;
 }
@@ -126,12 +130,23 @@ export default function HomePage() {
   const cameras = useMemo(() => camerasFromGeo(dotCameraGeo), [dotCameraGeo]);
   const [cameraSession, setCameraSession] = useState<{ list: BrowsableCamera[]; index: number } | null>(null);
   const [requestedLayer, setRequestedLayer] = useState<{ key: 'cameras'; nonce: number } | null>(null);
+  const [cameraWall, setCameraWall] = useState<{ list: BrowsableCamera[]; title: string } | null>(null);
+  const [selectedChokepointId, setSelectedChokepointId] = useState<string | null>(null);
   const activeCamera = cameraSession ? cameraSession.list[cameraSession.index] ?? null : null;
 
   const openCameraBrowser = useCallback(() => {
     setRequestedLayer({ key: 'cameras', nonce: Date.now() });
     showPanel('cameras');
   }, [showPanel]);
+
+  // The wall shows the feeds closest to wherever the map is centred right now.
+  const openCameraWall = useCallback(() => {
+    setRequestedLayer({ key: 'cameras', nonce: Date.now() });
+    setCameraWall({
+      list: nearestCameras(cameras, { lat: mapView.lat, lng: mapView.lng }, 9),
+      title: `Nearest to ${Math.abs(mapView.lat).toFixed(2)}°${mapView.lat >= 0 ? 'N' : 'S'} ${Math.abs(mapView.lng).toFixed(2)}°${mapView.lng >= 0 ? 'E' : 'W'}`,
+    });
+  }, [cameras, mapView.lat, mapView.lng]);
 
   const stepCamera = useCallback((direction: 1 | -1) => {
     setCameraSession((current) => {
@@ -274,6 +289,8 @@ export default function HomePage() {
     onHelp: () => setHelpOpen((current) => !current),
     onToggleNews: () => openPanel('news'),
     onToggleCameras: () => (activePanel === 'cameras' ? closePanel() : openCameraBrowser()),
+    onOpenCameraWall: openCameraWall,
+    onToggleTrade: () => openPanel('trade'),
     onToggleCanary: () => setCanaryExpanded((current) => !current),
     onCycleViewMode: () => setViewMode((current) => cycleViewMode(current)),
     onResetViewMode: () => setViewMode('normal'),
@@ -282,6 +299,11 @@ export default function HomePage() {
       void handleShare();
     },
     onEscape: () => {
+      if (cameraWall) {
+        setCameraWall(null);
+        return;
+      }
+
       if (cameraSession) {
         setCameraSession(null);
         return;
@@ -402,6 +424,7 @@ export default function HomePage() {
             zoom={mapView.zoom}
             onOpenSearch={() => openPanel('search')}
             onOpenCameras={openCameraBrowser}
+            onOpenTrade={() => openPanel('trade')}
             onShare={() => {
               void handleShare();
             }}
@@ -441,6 +464,10 @@ export default function HomePage() {
               }}
               onLayerInteracted={() => setHasLayerInteraction(true)}
               requestedLayer={requestedLayer}
+              onChokepointSelect={(id) => {
+                setSelectedChokepointId(id);
+                showPanel('trade');
+              }}
               onCameraSelect={(camera) => {
                 setHasMarkerInteraction(true);
                 // Step list = the clicked camera followed by its nearest neighbours.
@@ -481,11 +508,31 @@ export default function HomePage() {
               cameras={cameras}
               mapCenter={{ lat: mapView.lat, lng: mapView.lng }}
               activeCameraId={activeCamera?.id ?? null}
+              onOpenCameraWall={openCameraWall}
+              selectedChokepointId={selectedChokepointId}
+              onSelectChokepoint={setSelectedChokepointId}
+              onLocate={(view) => setPendingMapView(view)}
+              onOpenOpsAt={(target) => {
+                setOpsTarget(target);
+                showPanel('ops-picture');
+              }}
               onSelectCamera={(camera, list) => {
                 setCameraSession({ list, index: Math.max(0, list.findIndex((item) => item.id === camera.id)) });
                 setPendingMapView({ lat: camera.lat, lng: camera.lng, zoom: Math.max(mapView.zoom, 11) });
               }}
             />
+
+            {cameraWall ? (
+              <CameraWall
+                cameras={cameraWall.list}
+                title={cameraWall.title}
+                onClose={() => setCameraWall(null)}
+                onSelect={(camera) => {
+                  setCameraSession({ list: cameraWall.list, index: Math.max(0, cameraWall.list.findIndex((item) => item.id === camera.id)) });
+                  setCameraWall(null);
+                }}
+              />
+            ) : null}
 
             {activeCamera && cameraSession ? (
               <div className="camera-dock">

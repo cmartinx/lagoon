@@ -17,7 +17,7 @@ export const maritimeLayerConfig: LayerConfig = {
     'text-ignore-placement': true,
   },
   paint: {
-    'text-color': '#3b82f6',
+    'text-color': ['coalesce', ['get', 'color'], '#a1a1aa'],
     'text-opacity': [
       'case',
       ['boolean', ['feature-state', 'hover'], false],

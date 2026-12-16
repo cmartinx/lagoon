@@ -11,6 +11,9 @@ interface NewsPanelContentProps {
     source: string;
     timestamp: string;
     description: string;
+    layer?: string;
+    facts?: Array<{ label: string; value: string }>;
+    link?: string;
   }) => void;
 }
 
@@ -83,7 +86,9 @@ export function NewsPanelContent({ onOpenIntel }: NewsPanelContentProps) {
               title: item.title,
               source: item.source,
               timestamp: new Date(item.timestamp).toISOString(),
-              description: item.link ?? 'No additional article summary available.',
+              description: '',
+              layer: 'news',
+              link: item.link,
             })
           }
         >
