@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CorrelationsTab } from '@/app/research/CorrelationsTab';
 import { DislocationsTab } from '@/app/research/DislocationsTab';
+import { PredictionTab } from '@/app/research/PredictionTab';
 import { CHOKEPOINTS } from '@/lib/data/trade-routes';
 import { GROUP_LABELS, INSTRUMENTS } from '@/lib/markets/instruments';
 import type { HorizonResult, StudyResult } from '@/lib/research/event-study';
@@ -141,7 +142,7 @@ export default function ResearchPage() {
   const [liveOnly, setLiveOnly] = useState(false);
   const [result, setResult] = useState<StudyResponse | null>(null);
   const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState<'events' | 'correlations' | 'dislocations'>('events');
+  const [tab, setTab] = useState<'events' | 'correlations' | 'dislocations' | 'prediction'>('events');
 
   useEffect(() => {
     fetch('/api/research/summary')
@@ -255,6 +256,7 @@ export default function ResearchPage() {
             ['events', 'Event studies', 'When this happened, what did that do?'],
             ['correlations', 'Correlations', 'What moves together, and what moves first?'],
             ['dislocations', 'Dislocations', 'Which related prices have drifted apart?'],
+            ['prediction', 'Prediction markets', 'Where do Polymarket and Kalshi disagree?'],
           ] as const
         ).map(([id, label, hint]) => (
           <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
@@ -266,6 +268,7 @@ export default function ResearchPage() {
 
       {tab === 'correlations' ? <CorrelationsTab /> : null}
       {tab === 'dislocations' ? <DislocationsTab /> : null}
+      {tab === 'prediction' ? <PredictionTab /> : null}
 
       {tab === 'events' ? (
         <>

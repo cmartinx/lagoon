@@ -1,4 +1,7 @@
 // Checks for the research engine: run with `npm run test:research`.
+import { parseKalshiMarket } from '@/lib/prediction/kalshi';
+import { buildPair, matchMarkets } from '@/lib/prediction/match';
+import { parseGammaMarket } from '@/lib/prediction/polymarket';
 import assert from 'node:assert/strict';
 
 process.env.LAGOON_DB_PATH = ':memory:';
@@ -242,6 +245,46 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   assert.ok(result.results[0].correlation > 0.8);
   assert.ok(result.results[0].z > 2, `stretched: z=${result.results[0].z}`);
   console.log(`ok  dislocation flagged at ${result.results[0].z.toFixed(1)} standard deviations; unrelated pairs ignored`);
+}
+
+// 11. Prediction markets: both venues' formats are read, and the same question is paired across them.
+{
+  const pm = [
+    parseGammaMarket({ id: 1, question: 'Will the Fed cut rates in March 2027?', outcomes: '["Yes","No"]', outcomePrices: '["0.41","0.59"]', bestBid: 0.4, bestAsk: 0.42, liquidityNum: 50000, endDate: '2027-03-17T00:00:00Z', events: [{ slug: 'fed-march' }] }),
+    parseGammaMarket({ id: 2, question: 'Will Bitcoin close above $150,000 on December 31, 2026?', outcomes: '["Yes","No"]', outcomePrices: '["0.2","0.8"]', bestBid: 0.19, bestAsk: 0.21, liquidityNum: 90000, endDate: '2026-12-31T00:00:00Z' }),
+    parseGammaMarket({ id: 3, question: 'Who wins the match?', outcomes: '["Lakers","Celtics"]', outcomePrices: '["0.5","0.5"]' }),
+    parseGammaMarket({ id: 4, question: 'Will a ceasefire be declared in Sudan before July 2027?', outcomes: ['Yes', 'No'], outcomePrices: ['0.1', '0.9'], bestBid: 0.09, bestAsk: 0.11, liquidityNum: 20000 }),
+  ];
+  assert.equal(pm[2], null, 'non yes/no markets are left out');
+  const polymarket = pm.filter((market): market is NonNullable<typeof market> => market !== null);
+  assert.equal(polymarket[0].url, 'https://polymarket.com/event/fed-march');
+
+  const event = { title: 'Fed decision in March 2027', category: 'Economics' };
+  const kalshi = [
+    parseKalshiMarket({ ticker: 'KXFED-27MAR-CUT', title: 'Will the Fed cut rates in March 2027?', market_type: 'binary', status: 'active', yes_bid_dollars: '0.3300', yes_ask_dollars: '0.3500', volume_24h_fp: '4000.00', close_time: '2027-03-17T18:00:00Z' }, event),
+    // Older cents format, and a different threshold that must not pair with the 150,000 question.
+    parseKalshiMarket({ ticker: 'KXBTC-140', title: 'Will Bitcoin close above $140,000 on December 31, 2026?', status: 'active', yes_bid: 30, yes_ask: 32, volume_24h: 900 }),
+    parseKalshiMarket({ ticker: 'KXRAIN', title: 'Will it rain in Seattle tomorrow?', status: 'active', yes_bid: 60, yes_ask: 64, volume_24h: 100 }),
+    parseKalshiMarket({ ticker: 'KXCLOSED', title: 'Will the Fed cut rates in March 2027?', status: 'settled', yes_bid: 99, yes_ask: 100 }),
+  ];
+  assert.equal(kalshi[3], null, 'settled markets are left out');
+  const ks = kalshi.filter((market): market is NonNullable<typeof market> => market !== null);
+  assert.equal(ks[0].yesBid, 0.33);
+  assert.equal(ks[1].yesAsk, 0.32, 'cents are converted');
+
+  const pairs = matchMarkets(polymarket, ks);
+  assert.equal(pairs.length, 1, 'only the matching question pairs up');
+  const pair = pairs[0];
+  assert.equal(pair.kalshi.id, 'KXFED-27MAR-CUT');
+  assert.ok(Math.abs((pair.midGap ?? 0) - 0.07) < 1e-9);
+  // YES on Kalshi at 0.35 plus NO on Polymarket at 1 - 0.40 = 0.60 costs 0.95.
+  assert.ok(Math.abs((pair.lockedSpread ?? 0) - 0.05) < 1e-9);
+  assert.equal(pair.buyYesOn, 'kalshi');
+
+  // Venues that agree show no locked spread.
+  const agreed = buildPair(polymarket[0], { ...ks[0], yesBid: 0.4, yesAsk: 0.42 }, 1);
+  assert.ok((agreed.lockedSpread ?? 0) < 0);
+  console.log('ok  prediction markets: formats read, same question paired, different thresholds kept apart');
 }
 
 console.log('\nall research checks passed');

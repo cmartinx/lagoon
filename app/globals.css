@@ -4297,3 +4297,9 @@ section:has(.content-panel) .canary-expanded .canary-compact {
     grid-template-columns: 1fr;
   }
 }
+
+/* Prediction-market comparison */
+.research-dim { color: rgba(255, 255, 255, 0.5); font-size: 0.85em; }
+.research-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; white-space: nowrap; }
+.research-caution { color: #d9a441; font-size: 0.8em; margin-top: 2px; }
+.research-table a { color: inherit; text-decoration: underline; text-decoration-color: rgba(255, 255, 255, 0.25); }

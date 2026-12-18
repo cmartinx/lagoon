@@ -89,3 +89,11 @@ Lagoon keeps a local record of what it sees so that event types can be tested ag
 
 Results are research output, not trading signals. Costs, slippage and position sizing are not modelled.
 
+
+### Prediction markets (Polymarket vs Kalshi)
+
+The **Prediction markets** tab on `/research` reads every open yes/no market from both venues' public
+market-data endpoints (no keys), pairs questions with matching wording, and shows the probability gap and
+whether YES on one venue plus NO on the other costs less than 1.00 at quoted prices. It is read-only: Lagoon
+never places orders. Matches are made on wording, so check both venues' resolution rules; the "locked"
+figure ignores fees, transfer costs and capital tied up until resolution.
