@@ -1,5 +1,6 @@
 import { getOrchestrator } from '@/lib/orchestrator';
 import { getQuotes } from '@/lib/markets/quotes';
+import { refreshOddsIfDue } from '@/lib/prediction/tracked';
 import { getStreams } from '@/lib/streams/live';
 
 // Keeps the record growing while the server is up, even with no browser tab open.
@@ -12,7 +13,7 @@ const state = globalThis as typeof globalThis & { __lagoonRecorder?: ReturnType<
 
 async function tick() {
   const orchestrator = getOrchestrator();
-  await Promise.allSettled([...SOURCES.map((sourceId) => orchestrator.ensureFresh(sourceId)), getQuotes(), getStreams()]);
+  await Promise.allSettled([...SOURCES.map((sourceId) => orchestrator.ensureFresh(sourceId)), getQuotes(), getStreams(), refreshOddsIfDue()]);
 }
 
 export function startBackgroundRecorder() {

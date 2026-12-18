@@ -14,6 +14,8 @@
 //     from FRED, speculative futures positioning from the CFTC, the Treasury's cash balance, and, with
 //     a free EIA_API_KEY, weekly energy inventories. Each is filed under the day it was published, not
 //     the day it describes. Skip with --no-streams.
+//   - Prediction-market odds: the busiest live Polymarket and Kalshi markets under each topic in
+//     lib/prediction/tracked.ts, as a daily probability over each market's life. Skip with --no-odds.
 //   --no-quakes and --no-prices skip those parts, e.g. to top up only the streams.
 //
 // Keys are optional and read from .env.local: FRED_API_KEY (falls back to FRED's public download)
@@ -26,6 +28,7 @@ import { INSTRUMENTS } from '@/lib/markets/instruments';
 import { closeDb, dbPath } from '@/lib/research/db';
 import { insertEvents, upsertDailyPrices, upsertSeries, type EventRow } from '@/lib/research/recorder';
 import { NEWS_TOPICS, topicSeriesName } from '@/lib/research/topics';
+import { ODDS_TOPICS, refreshOdds } from '@/lib/prediction/tracked';
 import { loadSummary } from '@/lib/research/queries';
 import { SOURCE_LABELS, streamsFrom, toKnownDays, type Stream } from '@/lib/streams/catalog';
 import { FRED_PUBLIC_SPACING_MS, eiaKeyed, fetchCoinbaseDaily, fetchCot, fetchEia, fetchFred, fetchTreasuryCash, fredKeyed, type Observation } from '@/lib/streams/sources';
@@ -315,6 +318,18 @@ async function main() {
 
   const streams = process.argv.includes('--no-streams') ? null : await backfillStreams();
 
+  let odds: Awaited<ReturnType<typeof refreshOdds>> | null = null;
+  if (!process.argv.includes('--no-odds')) {
+    console.log(`\nPrediction-market odds (Polymarket and Kalshi; topics: ${ODDS_TOPICS.map((topic) => topic.label).join(', ')}):`);
+    try {
+      odds = await refreshOdds(Math.round(YEARS * 365.25), (line) => console.log(line));
+      for (const error of odds.errors) console.log(`  ${error}`);
+      if (odds.tracked === 0) console.log('  no market matched the topics with enough trading.');
+    } catch (error) {
+      console.log(`  FAILED (${error instanceof Error ? error.message : error})`);
+    }
+  }
+
   const summary = loadSummary();
   console.log('\nDone.');
   console.log(`  ${quakes} new earthquakes; store now holds ${summary.layers.reduce((total, row) => total + row.count, 0)} events.`);
@@ -327,6 +342,7 @@ async function main() {
     if (streams.failed.length > 0) console.log(`  Streams that failed: ${streams.failed.join(', ')}`);
     if (streams.skipped.length > 0) console.log(`  Streams skipped for want of a key: ${streams.skipped.join(', ')}`);
   }
+  if (odds) console.log(`  Prediction markets tracked: ${odds.tracked} (${odds.added} new), history loaded for ${odds.updated.length}.`);
   console.log('\nOpen /research in Lagoon to run a study.');
   closeDb();
 }

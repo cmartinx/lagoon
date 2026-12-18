@@ -19,7 +19,7 @@ export async function GET(request: NextRequest) {
     }
 
     const focus = params.get('focus');
-    const kinds: SeriesKind[] = ['price', 'rate', 'attention', 'report'];
+    const kinds: SeriesKind[] = ['price', 'rate', 'attention', 'report', 'odds'];
     const result = scanCorrelations(series, { focus: kinds.find((kind) => kind === focus) });
     return Response.json(
       { ...result, series: series.map((item) => ({ id: item.id, label: item.label, kind: item.kind, days: item.points.length })) },

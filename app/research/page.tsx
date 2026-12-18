@@ -41,6 +41,7 @@ const STREAM_SOURCES: StreamSource[] = ['fred', 'cftc', 'treasury', 'eia'];
 // What each public source has put in the store, and what is switched off for want of a key.
 function StreamCoverage({ summary }: { summary: Summary }) {
   const stored = new Map((summary.series ?? []).map((row) => [row.name, row]));
+  const odds = (summary.series ?? []).filter((row) => row.name.startsWith('odds:'));
   return (
     <div className="research-card">
       <h3>Public data streams</h3>
@@ -87,6 +88,13 @@ function StreamCoverage({ summary }: { summary: Summary }) {
               </tr>
             );
           })}
+          <tr>
+            <td>Prediction markets (Polymarket, Kalshi)</td>
+            <td>{odds.length} tracked</td>
+            <td>{odds.reduce((total, row) => total + row.days, 0).toLocaleString()}</td>
+            <td>{odds.length > 0 ? `${odds.map((row) => row.from).sort()[0]} → ${odds.map((row) => row.to).sort().pop()}` : '–'}</td>
+            <td className="is-text">{odds.length > 0 ? 'No key needed' : 'Nothing loaded yet: run the backfill'}</td>
+          </tr>
         </tbody>
       </table>
     </div>

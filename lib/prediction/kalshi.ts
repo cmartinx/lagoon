@@ -75,6 +75,8 @@ export function parseKalshiMarket(raw: KalshiMarket, event?: KalshiEvent): Predi
     volume24h: count(raw.volume_24h_fp, raw.volume_24h),
     liquidity: count(raw.open_interest_fp, raw.open_interest) || null,
     closesAt: raw.close_time ? Date.parse(raw.close_time) || null : null,
+    // Price history is addressed by series, then market.
+    historyKey: event?.series_ticker || undefined,
   };
 }
 

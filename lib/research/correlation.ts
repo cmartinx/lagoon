@@ -13,7 +13,8 @@ export interface DailyPoint {
 // attention: news coverage; compared as a surprise against its own recent average.
 // report:    a published figure such as weekly positioning; compared as the change from the previous
 //            report, on the day it was published.
-export type SeriesKind = 'price' | 'rate' | 'attention' | 'report';
+// odds:      a prediction market's probability, 0 to 1; compared as daily changes, like a rate.
+export type SeriesKind = 'price' | 'rate' | 'attention' | 'report' | 'odds';
 
 export interface NamedSeries {
   id: string;
@@ -67,7 +68,7 @@ export function transform(series: NamedSeries): Map<string, number> {
     return out;
   }
 
-  if (series.kind === 'rate' || series.kind === 'report') {
+  if (series.kind === 'rate' || series.kind === 'report' || series.kind === 'odds') {
     for (let i = 1; i < points.length; i += 1) out.set(points[i].day, points[i].value - points[i - 1].value);
     return out;
   }
@@ -222,7 +223,7 @@ export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}
       for (let lag = j > i ? 0 : 1; lag <= maxLag; lag += 1) {
         // Only something tradable can be the thing that responds: "coverage predicts coverage" or
         // "prices predict next week's positioning report" is not a relationship anyone can act on.
-        if (lag > 0 && b.item.kind !== 'price' && b.item.kind !== 'rate') continue;
+        if (lag > 0 && b.item.kind !== 'price' && b.item.kind !== 'rate' && b.item.kind !== 'odds') continue;
         const { x, y } = alignedPairs(days, a.values, b.values, lag);
         if (x.length < MIN_OVERLAP) continue;
 

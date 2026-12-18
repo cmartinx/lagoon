@@ -6,13 +6,14 @@ import { pearson } from '@/lib/research/correlation';
 // close, it can widen, and the relationship itself can break for good.
 //
 // Yields and credit spreads are compared with each other too, but as a difference in percentage
-// points rather than a ratio: a ratio of two rates near zero is meaningless.
+// points rather than a ratio: a ratio of two rates near zero is meaningless. Prediction-market odds
+// pair the same way (stored as 0 to 1), which is how the same question on two venues shows up.
 
 export interface PricedSeries {
   id: string;
   label: string;
   points: DailyPoint[];
-  kind?: 'price' | 'rate';
+  kind?: 'price' | 'rate' | 'odds';
 }
 
 export interface Dislocation {
@@ -21,7 +22,8 @@ export interface Dislocation {
   aLabel: string;
   bLabel: string;
   correlation: number; // of daily returns, whole history
-  measure: 'ratio' | 'spread'; // spread = a minus b, in percentage points
+  measure: 'ratio' | 'spread'; // spread = a minus b, in the series' own units
+  kind: 'price' | 'rate' | 'odds';
   z: number; // today's log ratio (or spread), in standard deviations from its trailing average
   ratio: number; // the ratio, or the spread when measure is 'spread'
   usualRatio: number;
@@ -54,7 +56,7 @@ export function analysePair(a: PricedSeries, b: PricedSeries, threshold: number)
   const kind = a.kind ?? 'price';
   // A price against a yield has no natural ratio or spread.
   if (kind !== (b.kind ?? 'price')) return null;
-  const spread = kind === 'rate';
+  const spread = kind !== 'price';
   const bByDay = new Map(b.points.map((point) => [point.day, point.value]));
   const days: string[] = [];
   const pa: number[] = [];
@@ -106,6 +108,7 @@ export function analysePair(a: PricedSeries, b: PricedSeries, threshold: number)
     bLabel: b.label,
     correlation: pearson(ra, rb),
     measure: spread ? 'spread' : 'ratio',
+    kind,
     z: latest,
     ratio: spread ? pa[pa.length - 1] - pb[pb.length - 1] : pa[pa.length - 1] / pb[pb.length - 1],
     usualRatio: spread ? total / WINDOW : Math.exp(total / WINDOW),

@@ -2,6 +2,11 @@
 import { parseKalshiMarket } from '@/lib/prediction/kalshi';
 import { buildPair, matchMarkets } from '@/lib/prediction/match';
 import { parseGammaMarket } from '@/lib/prediction/polymarket';
+import { parseKalshiCandles, parsePolymarketHistory } from '@/lib/prediction/history';
+import { listTracked, oddsSeriesName, pickTracked, trackMarkets } from '@/lib/prediction/tracked';
+import type { PredictionMarket } from '@/lib/prediction/types';
+import { loadAllSeries } from '@/lib/research/series-loader';
+import { upsertSeries } from '@/lib/research/recorder';
 import assert from 'node:assert/strict';
 
 process.env.LAGOON_DB_PATH = ':memory:';
@@ -463,6 +468,75 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   assert.ok(row.z > 2, `stretched: z=${row.z}`);
   assert.ok(Math.abs(row.usualRatio - 1.2) < 0.05 && row.ratio > 1.6, `spread ${row.ratio} against usual ${row.usualRatio}`);
   console.log(`ok  yield pair measured as a spread: ${row.ratio.toFixed(2)} pp against a usual ${row.usualRatio.toFixed(2)} pp`);
+}
+
+// 16. Prediction-market odds: history formats, which markets get tracked, and how they enter the scans.
+{
+  const pm = parsePolymarketHistory(
+    { data: [{ timestamp: 1797379200, price: 0.74, resolution_seconds: 86400 }, { timestamp: 1797465600, price: 0.785, resolution_seconds: 86400 }, { timestamp: 1797632170, price: 0.825, resolution_seconds: 0 }, { timestamp: 1797552000, price: 7 }] },
+    '2026-12-18',
+  );
+  assert.deepEqual(pm, [{ day: '2026-12-16', value: 0.74 }, { day: '2026-12-17', value: 0.785 }], 'the live point and junk are dropped');
+  assert.deepEqual(parsePolymarketHistory({ error: 'retired' }), []);
+
+  const ks = parseKalshiCandles(
+    {
+      candlesticks: [
+        { end_period_ts: 1796014800, price: { close_dollars: '0.1100' }, yes_bid: { close_dollars: '0.1100' }, yes_ask: { close_dollars: '0.1300' } },
+        // No trade that day and a one-sided book: fall back to nothing rather than invent a price.
+        { end_period_ts: 1796101200, price: {}, yes_bid: { close_dollars: '0.0000' }, yes_ask: { close_dollars: '1.0000' } },
+        { end_period_ts: 1796187600, price: { close: 14 }, yes_bid: {}, yes_ask: {} },
+      ],
+    },
+    '2026-12-18',
+  );
+  assert.equal(ks.length, 2);
+  assert.ok(Math.abs(ks[0].value - 0.12) < 1e-9 && ks[0].day === '2026-11-30', 'midpoint of the closing quote');
+  assert.equal(ks[1].value, 0.14, 'older cents format');
+
+  const market = (venue: 'polymarket' | 'kalshi', id: string, title: string, price: number, volume: number, historyKey: string | undefined = 'k'): PredictionMarket => ({
+    venue, id, title, yesBid: price - 0.01, yesAsk: price + 0.01, last: price, volume24h: volume, liquidity: null, closesAt: null, historyKey,
+  });
+  const picks = pickTracked([
+    market('polymarket', '1', 'Will the Fed decrease interest rates by 25 bps after the January 2027 meeting?', 0.4, 9000),
+    market('polymarket', '2', 'Will the Fed increase interest rates by 50+ bps after the January 2027 meeting?', 0.01, 90000), // pinned near zero
+    market('polymarket', '3', 'Fed rate cut in March 2027?', 0.5, 20), // nobody trades it
+    market('polymarket', '4', 'Will the Fed cut rates twice in 2027?', 0.5, 9000, ''), // no way to fetch history
+    market('kalshi', 'KXFED-A', 'Fed decision in January 2027 — Will the Fed cut rates?', 0.42, 7000, 'KXFED'),
+    market('kalshi', 'KXWAR', 'Star Wars box office opening weekend above $100m?', 0.5, 9000), // "war" in the wrong sense
+    market('polymarket', '5', 'Russia x Ukraine ceasefire by June 30, 2027?', 0.2, 5000),
+    market('polymarket', '6', 'Will it rain in Seattle tomorrow?', 0.5, 9000),
+  ]);
+  assert.deepEqual(picks.map((pick) => `${pick.topic.id}:${pick.market.id}`), ['fed:1', 'fed:KXFED-A', 'conflict:5']);
+
+  assert.equal(trackMarkets(picks, 1_000), 3);
+  assert.equal(trackMarkets(picks, 2_000), 0, 'tracking is idempotent');
+  assert.ok(listTracked().every((row) => row.firstTracked === 1_000), 'first-tracked time is kept');
+
+  // Two venues quoting the same question, a few points apart, then pulled wide apart at the end.
+  const base = randomWalk(700, 31);
+  const random = rng(8);
+  let odds = 0.4;
+  let wobble = 0;
+  const a: Array<{ day: string; value: number }> = [];
+  const b: Array<{ day: string; value: number }> = [];
+  base.forEach((row, index) => {
+    odds = Math.min(0.9, Math.max(0.1, odds + (random() + random() - 1) * 0.03));
+    wobble = wobble * 0.8 + (random() - 0.5) * 0.008;
+    a.push({ day: row.day, value: odds });
+    b.push({ day: row.day, value: odds - 0.02 + wobble - (index > base.length - 5 ? 0.08 : 0) });
+  });
+  upsertSeries(oddsSeriesName('polymarket', '1'), a);
+  upsertSeries(oddsSeriesName('kalshi', 'KXFED-A'), b);
+  const loaded = loadAllSeries().filter((item) => item.kind === 'odds');
+  assert.equal(loaded.length, 2, 'only tracked markets with stored history are loaded');
+  assert.ok(loaded[0].label.startsWith('Odds: ') && loaded.some((item) => item.label.endsWith('(Kalshi)')));
+
+  const gaps = scanDislocations(loaded.map((item) => ({ ...item, kind: 'odds' as const })));
+  assert.equal(gaps.results.length, 1);
+  assert.equal(gaps.results[0].kind, 'odds');
+  assert.ok(Math.abs(gaps.results[0].z) > 2 && Math.abs(Math.abs(gaps.results[0].ratio) - 0.1) < 0.03, `venues pulled apart: ${gaps.results[0].ratio}`);
+  console.log(`ok  prediction-market odds: histories read, markets picked by topic, cross-venue gap of ${Math.abs(gaps.results[0].ratio * 100).toFixed(0)} points flagged`);
 }
 
 console.log('\nall research checks passed');

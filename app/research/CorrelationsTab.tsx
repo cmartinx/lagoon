@@ -138,7 +138,7 @@ export function CorrelationsTab() {
       <section className="research-controls">
         <p className="research-note is-inline">
           Compares every series Lagoon holds with every other: daily price moves, changes in yields and credit spreads,
-          surprises in news coverage, and weekly reports such as futures positioning on the day they were published.
+          surprises in news coverage, prediction-market odds, and weekly reports such as futures positioning on the day they were published.
           It looks for things that move together and, more usefully, things that move first.
         </p>
         <label>
@@ -147,6 +147,7 @@ export function CorrelationsTab() {
             <option value="">Everything</option>
             <option value="rate">Involving rates and credit</option>
             <option value="report">Involving positioning and reports</option>
+            <option value="odds">Involving prediction-market odds</option>
             <option value="attention">Involving news coverage</option>
           </select>
         </label>

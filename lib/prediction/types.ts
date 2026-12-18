@@ -13,6 +13,7 @@ export interface PredictionMarket {
   liquidity: number | null;
   closesAt: number | null;
   url?: string;
+  historyKey?: string; // what the venue's price-history endpoint needs besides the id
 }
 
 export function mid(market: PredictionMarket): number | null {
