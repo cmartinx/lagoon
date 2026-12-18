@@ -81,13 +81,49 @@ export function featureToEvent(feature: GeoJSON.Feature, now: number): EventRow 
   };
 }
 
+const sameMagnitude = (a: number | null, b: number | null) =>
+  a === b || (a !== null && b !== null && Math.abs(a - b) < 0.005);
+
+// The live path. New events are inserted with first_seen = now. Events already known keep their first_seen
+// and their original title and magnitude; if the source now says something different, the new version is
+// appended to event_revisions with the time Lagoon saw it.
+export function recordObservations(rows: EventRow[], now: number): { added: number; revised: number } {
+  if (rows.length === 0) return { added: 0, revised: 0 };
+  const db = getDb();
+  const find = db.prepare('SELECT title, magnitude, first_seen AS firstSeen FROM events WHERE id = ?');
+  const latest = db.prepare('SELECT title, magnitude FROM event_revisions WHERE event_id = ? ORDER BY seen_at DESC, id DESC LIMIT 1');
+  const touch = db.prepare('UPDATE events SET last_seen = ? WHERE id = ?');
+  const revise = db.prepare('INSERT INTO event_revisions (event_id, seen_at, title, magnitude) VALUES (?, ?, ?, ?)');
+  let added = 0;
+  let revised = 0;
+
+  db.transaction(() => {
+    const fresh: EventRow[] = [];
+    for (const row of rows) {
+      const known = find.get(row.id) as { title: string; magnitude: number | null; firstSeen: number } | undefined;
+      if (!known) {
+        fresh.push(row);
+        continue;
+      }
+      touch.run(now, row.id);
+      const current = (latest.get(row.id) as { title: string; magnitude: number | null } | undefined) ?? known;
+      if (current.title === row.title && sameMagnitude(current.magnitude, row.magnitude)) continue;
+      revise.run(row.id, now, row.title, row.magnitude);
+      revised += 1;
+    }
+    added = insertEvents(fresh);
+  })();
+
+  return { added, revised };
+}
+
 export function insertEvents(rows: EventRow[]): number {
   if (rows.length === 0) return 0;
   const db = getDb();
   // OR IGNORE is the point: a row that already exists keeps its original first_seen.
   const insert = db.prepare(
-    `INSERT OR IGNORE INTO events (id, layer, source, title, lat, lng, magnitude, event_time, first_seen, backfilled, props)
-     VALUES (@id, @layer, @source, @title, @lat, @lng, @magnitude, @eventTime, @firstSeen, @backfilled, @props)`,
+    `INSERT OR IGNORE INTO events (id, layer, source, title, lat, lng, magnitude, event_time, first_seen, last_seen, backfilled, props)
+     VALUES (@id, @layer, @source, @title, @lat, @lng, @magnitude, @eventTime, @firstSeen, @firstSeen, @backfilled, @props)`,
   );
   let added = 0;
   db.transaction((batch: EventRow[]) => {
@@ -122,10 +158,14 @@ function recordChokepointChanges(now: number) {
 }
 
 export function recordSourceResult(sourceId: string, features: GeoJSON.Feature[] | undefined, now = Date.now()): number {
-  if (!features || features.length === 0) return 0;
+  if (!features) return 0;
 
   const rows = features.map((feature) => featureToEvent(feature, now)).filter((row): row is EventRow => row !== null);
-  const added = insertEvents(rows);
+  const { added, revised } = recordObservations(rows, now);
+  // Every pass is logged, empty ones too: the log is how gaps in coverage are found later.
+  getDb()
+    .prepare('INSERT INTO ingest_log (source, at, seen, recorded, added, revised) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(sourceId, now, features.length, rows.length, added, revised);
 
   const conflictFeatures = features.filter((feature) => CONFLICT_LAYERS.has(String(feature.properties?.layerId ?? '')));
   if (conflictFeatures.length > 0) {

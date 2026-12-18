@@ -1,0 +1,16 @@
+// Display names for recorded event types, shared by the research tabs.
+export const LAYER_LABELS: Record<string, string> = {
+  earthquakes: 'Earthquakes',
+  conflicts: 'Conflict events',
+  'gdelt-conflict': 'Conflict reports (news)',
+  'gdelt-unrest': 'Unrest reports (news)',
+  'gdelt-disaster': 'Disaster reports (news)',
+  'gdelt-breaking': 'Breaking reports (news)',
+  volcanoes: 'Volcano alerts',
+  'gdacs-disasters': 'Disaster alerts',
+  outbreaks: 'Disease outbreaks',
+  'internet-outages': 'Internet outages',
+  'chokepoint-watch': 'Chokepoint moved to watch',
+  'chokepoint-disrupted': 'Chokepoint moved to disrupted',
+  'chokepoint-calm': 'Chokepoint returned to calm',
+};

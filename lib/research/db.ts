@@ -52,6 +52,52 @@ const SCHEMA = `
     PRIMARY KEY (name, day)
   );
 
+  -- The point-in-time log. One row per recorder pass over a source: when Lagoon looked, how much it saw
+  -- and how much was new. Gaps in this table are periods when Lagoon was not watching, so events from
+  -- those periods were either missed or only picked up late.
+  CREATE TABLE IF NOT EXISTS ingest_log (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    source    TEXT NOT NULL,
+    at        INTEGER NOT NULL,
+    seen      INTEGER NOT NULL,   -- features the source returned
+    recorded  INTEGER NOT NULL,   -- of those, kinds Lagoon keeps
+    added     INTEGER NOT NULL,   -- first sightings
+    revised   INTEGER NOT NULL    -- known events whose title or magnitude changed
+  );
+  CREATE INDEX IF NOT EXISTS ingest_log_time ON ingest_log (at);
+
+  -- Append-only history of what an event looked like each time it changed (e.g. a quake's magnitude
+  -- being revised). Lets a backtest use the version that was known at the time, not the final one.
+  CREATE TABLE IF NOT EXISTS event_revisions (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    event_id    TEXT NOT NULL,
+    seen_at     INTEGER NOT NULL,
+    title       TEXT NOT NULL,
+    magnitude   REAL
+  );
+  CREATE INDEX IF NOT EXISTS event_revisions_event ON event_revisions (event_id, seen_at);
+
+  -- Written-down trading ideas. The rule is frozen at creation; changing it means a new version.
+  CREATE TABLE IF NOT EXISTS hypotheses (
+    id          TEXT PRIMARY KEY,
+    created_at  INTEGER NOT NULL,
+    parent_id   TEXT,
+    title       TEXT NOT NULL,
+    rationale   TEXT NOT NULL DEFAULT '',
+    spec        TEXT NOT NULL,      -- JSON HypothesisSpec
+    status      TEXT NOT NULL DEFAULT 'untested',
+    notes       TEXT NOT NULL DEFAULT ''
+  );
+
+  -- Every test ever run, kept, so the number of attempts behind a result is visible.
+  CREATE TABLE IF NOT EXISTS hypothesis_runs (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    hypothesis_id  TEXT NOT NULL,
+    ran_at         INTEGER NOT NULL,
+    result         TEXT NOT NULL    -- JSON HypothesisTest
+  );
+  CREATE INDEX IF NOT EXISTS hypothesis_runs_h ON hypothesis_runs (hypothesis_id, ran_at);
+
   CREATE TABLE IF NOT EXISTS price_ticks (
     symbol  TEXT NOT NULL,
     at      INTEGER NOT NULL,
@@ -70,7 +116,19 @@ export function getDb(): Database.Database {
   db.pragma('journal_mode = WAL');
   db.pragma('busy_timeout = 4000');
   db.exec(SCHEMA);
+  migrate(db);
   return db;
+}
+
+// Columns added after the first release. CREATE TABLE IF NOT EXISTS leaves older files untouched,
+// so add them here.
+function migrate(database: Database.Database) {
+  const columns = new Set((database.prepare('PRAGMA table_info(events)').all() as Array<{ name: string }>).map((c) => c.name));
+  if (!columns.has('last_seen')) {
+    database.exec('ALTER TABLE events ADD COLUMN last_seen INTEGER');
+    database.exec('UPDATE events SET last_seen = first_seen WHERE last_seen IS NULL');
+  }
+  database.exec('CREATE INDEX IF NOT EXISTS events_first_seen ON events (first_seen)');
 }
 
 export function closeDb() {

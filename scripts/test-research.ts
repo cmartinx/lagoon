@@ -12,6 +12,9 @@ import { featureToEvent, insertEvents, recordSourceResult, upsertDailyPrices } f
 import { loadEvents, loadPrices, loadSummary } from '@/lib/research/queries';
 import { falseDiscoveryAdjust, lagProfile, scanCorrelations, type NamedSeries } from '@/lib/research/correlation';
 import { scanDislocations } from '@/lib/research/dislocation';
+import { testHypothesis, type HypothesisSpec } from '@/lib/research/hypothesis';
+import { createHypothesis, runHypothesis, updateHypothesis } from '@/lib/research/hypothesis-store';
+import { loadCoverage, loadEventLog, loadRevisions } from '@/lib/research/queries';
 
 function rng(seed: number) {
   let state = seed;
@@ -285,6 +288,102 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   const agreed = buildPair(polymarket[0], { ...ks[0], yesBid: 0.4, yesAsk: 0.42 }, 1);
   assert.ok((agreed.lockedSpread ?? 0) < 0);
   console.log('ok  prediction markets: formats read, same question paired, different thresholds kept apart');
+}
+
+// 9. Point-in-time log: revisions are appended, not overwritten; passes are logged; thresholds use the revision time.
+{
+  const quake = (magnitude: number, title: string): GeoJSON.Feature => ({
+    type: 'Feature',
+    id: 'rev1',
+    geometry: { type: 'Point', coordinates: [140, 35] },
+    properties: { layerId: 'earthquakes', sourceId: 'usgs-earthquakes', title, magnitude, time: 1_750_000_000_000 },
+  });
+  assert.equal(recordSourceResult('usgs-earthquakes', [quake(6.1, 'M6.1 off Japan')], 1_750_000_100_000), 1);
+  assert.equal(recordSourceResult('usgs-earthquakes', [quake(6.1, 'M6.1 off Japan')], 1_750_000_400_000), 0);
+  recordSourceResult('usgs-earthquakes', [quake(6.8, 'M6.8 off Japan')], 1_750_000_700_000);
+  recordSourceResult('usgs-earthquakes', [quake(6.8, 'M6.8 off Japan')], 1_750_001_000_000);
+  recordSourceResult('usgs-earthquakes', [], 1_750_001_300_000);
+
+  const revs = loadRevisions('earthquakes:rev1');
+  assert.equal(revs.length, 1, 'one revision, not one per sighting');
+  assert.equal(revs[0].magnitude, 6.8);
+  const logged = loadEventLog({ search: 'off Japan' });
+  assert.equal(logged[0].title, 'M6.1 off Japan', 'the stored row keeps the version first seen');
+  assert.equal(logged[0].firstSeen, 1_750_000_100_000);
+  assert.equal(logged[0].lastSeen, 1_750_001_000_000);
+  assert.equal(logged[0].revisions, 1);
+
+  const m65 = loadEvents({ layer: 'earthquakes', minMagnitude: 6.5 }).find((event) => event.id === 'earthquakes:rev1');
+  assert.equal(m65?.time, 1_750_000_700_000, 'counts from when it first met the threshold');
+  const m6 = loadEvents({ layer: 'earthquakes', minMagnitude: 6 }).find((event) => event.id === 'earthquakes:rev1');
+  assert.equal(m6?.time, 1_750_000_100_000);
+
+  const coverage = loadCoverage(1_750_001_300_000, 3);
+  assert.ok(coverage.passes >= 5, 'every pass is logged, empty ones too');
+  assert.equal(coverage.days.length, 3);
+  assert.ok(coverage.revisionsTotal >= 1);
+  console.log('ok  event log: first sighting frozen, revisions appended with their own time, passes logged');
+}
+
+// 10. Hypotheses: held-out judging, costs, small-sample flags, attempt counting.
+{
+  const prices = randomWalk(1500, 77);
+  const dayTime = (index: number) => Date.parse(`${prices[index].day}T12:00:00Z`);
+  // A planted effect: after each event the price rises 3% over the next five closes.
+  const eventIdx: number[] = [];
+  for (let i = 30; i < 1450; i += 25) eventIdx.push(i);
+  const boosted = new Set(eventIdx.flatMap((index) => [1, 2, 3, 4, 5].map((k) => index + k)));
+  const planted: DailyClose[] = [{ ...prices[0] }];
+  for (let k = 1; k < prices.length; k += 1) {
+    const base = prices[k].close / prices[k - 1].close;
+    planted.push({ day: prices[k].day, close: planted[k - 1].close * base * (boosted.has(k) ? 1.006 : 1) });
+  }
+  const events: StudyEvent[] = eventIdx.map((index) => ({ id: `e${index}`, title: `event ${index}`, time: dayTime(index) - 10 * 3_600_000 }));
+  const split = prices[700].day;
+  const spec: HypothesisSpec = {
+    layer: 'test', instrument: 'spx', direction: 'long', horizonDays: 5, costBps: 10, clusterDays: 5, splitDate: split, liveOnly: false,
+  };
+  const createdAt = dayTime(1300);
+  const result = testHypothesis(events, planted, spec, createdAt, { now: dayTime(1499), placeboRuns: 400 });
+  assert.ok(result.periods.inSample.n > 20 && result.periods.outOfSample.n > 20 && result.periods.forward.n > 0);
+  assert.ok(result.periods.outOfSample.meanNet > 0.02, 'planted effect found after costs');
+  assert.ok(Math.abs(result.periods.outOfSample.meanGross - result.periods.outOfSample.meanNet - 0.001) < 1e-9, 'cost subtracted');
+  assert.equal(result.verdict, 'holds');
+  assert.ok(result.flags.some((flag) => flag.startsWith('Forward rests on')), 'thin forward sample flagged');
+
+  // No effect: the same rule on a plain random walk should not "hold".
+  const noise = testHypothesis(events, prices, spec, createdAt, { now: dayTime(1499), placeboRuns: 400 });
+  assert.notEqual(noise.verdict, 'holds');
+
+  // Shorting the planted effect fails.
+  assert.equal(testHypothesis(events, planted, { ...spec, direction: 'short' }, createdAt, { placeboRuns: 100 }).verdict, 'fails');
+
+  // Everything in-sample: nothing held out, so no verdict.
+  const allIn = testHypothesis(events, planted, { ...spec, splitDate: '2099-01-01' }, dayTime(1499) + 86_400_000 * 30, { placeboRuns: 50 });
+  assert.equal(allIn.verdict, 'too-few');
+  assert.ok(allIn.flags.some((flag) => flag.includes('No out-of-sample trades')));
+
+  // Huge costs eat a small edge.
+  const costly = testHypothesis(events, planted, { ...spec, costBps: 400 }, createdAt, { placeboRuns: 50 });
+  assert.ok(costly.flags.some((flag) => flag.includes('used up by the 400 bp')));
+
+  // A few events only.
+  const few = testHypothesis(events.slice(0, 3), planted, spec, createdAt, { placeboRuns: 50 });
+  assert.ok(few.flags.some((flag) => flag.includes('an anecdote')));
+
+  // Store: rule frozen, runs counted across versions.
+  const first = createHypothesis({ title: 'Quakes lift SPX', rationale: '', spec: { ...spec, layer: 'earthquakes' } });
+  runHypothesis(first.id);
+  runHypothesis(first.id);
+  const second = createHypothesis({ title: 'Quakes lift SPX v2', rationale: '', spec: { ...spec, layer: 'earthquakes', horizonDays: 3 }, parentId: first.id });
+  const tested = runHypothesis(second.id)!;
+  assert.equal(tested.version, 2);
+  assert.equal(tested.runs, 1);
+  assert.equal(tested.familyRuns, 3);
+  assert.ok(tested.lastTest!.flags.some((flag) => flag.includes('tested 3 times')));
+  assert.equal(tested.status, 'testing');
+  assert.equal(updateHypothesis(second.id, { status: 'rejected', notes: 'n' })!.status, 'rejected');
+  console.log('ok  hypotheses: judged held-out after costs, planted edge found, noise rejected, thin samples and retries flagged');
 }
 
 console.log('\nall research checks passed');
