@@ -2536,6 +2536,34 @@ html.nvg .nvg-grain {
   }
 }
 
+/* Until Mapbox has drawn the basemap, show nothing rather than a blank grey sphere. */
+.lagoon-shell .map-container {
+  transition: opacity 0.8s ease;
+}
+
+.lagoon-shell:not(.is-map-ready) .map-container {
+  opacity: 0;
+}
+
+.landing-loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  font-family: var(--font-data), monospace;
+  font-size: 11px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: rgba(167, 243, 208, 0.7);
+  animation: landingPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes landingPulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
 /* Landing overlay sits above the same map. */
 .landing-overlay {
   position: absolute;

@@ -385,6 +385,7 @@ export default function HomePage() {
     'lagoon-shell absolute inset-0 z-10',
     cinematic && 'is-cinematic',
     surfaceState === 'transition-to-map' && 'is-wrapping',
+    mapReady && 'is-map-ready',
   );
 
   // Landing keys: Enter or G opens the dashboard right where the globe is pointing.
@@ -441,6 +442,7 @@ export default function HomePage() {
         aria-hidden={!cinematic}
       >
         <GlobeOverlayUI hintVisible={false} counts={landingCounts} onEnterDashboard={() => transitionToMap(mapView)} />
+        {!mapReady ? <div className="landing-loading">Loading the globe</div> : null}
       </div>
 
       <div className={shellClass}>
