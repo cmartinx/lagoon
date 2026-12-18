@@ -2,7 +2,7 @@
 
 import html2canvas from 'html2canvas';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { AnyLayer, GeoJSONSource, LngLatBounds, Map as MapBoxMap, Marker, RasterTileSource } from 'mapbox-gl';
+import type { AnyLayer, GeoJSONSource, Map as MapBoxMap, RasterTileSource } from 'mapbox-gl';
 
 import { CoordinateDisplay } from '@/components/map/CoordinateDisplay';
 import { CompassBar } from '@/components/map/CompassBar';
@@ -610,8 +610,6 @@ export function MapCanvas({
   const nightTimerRef = useRef<number | null>(null);
   const onChokepointSelectRef = useRef(onChokepointSelect);
   const togglesRef = useRef<Record<LayerToggleKey, boolean>>(buildDefaultToggles(false));
-  const effectMarkersRef = useRef<Marker[]>([]);
-  const effectDebounceRef = useRef<number | null>(null);
   const connectionDashTimerRef = useRef<number | null>(null);
   const connectionDashPhaseRef = useRef(0);
   const displayGeoRef = useRef<GeoJSON.FeatureCollection>({
@@ -923,13 +921,6 @@ export function MapCanvas({
     }
   }, []);
 
-  const clearVisualEffectMarkers = useCallback(() => {
-    for (const marker of effectMarkersRef.current) {
-      marker.remove();
-    }
-    effectMarkersRef.current = [];
-  }, []);
-
   const ensureConnectionLayer = useCallback((map: MapBoxMap) => {
     if (!map.getSource(CONNECTION_SOURCE_ID)) {
       map.addSource(CONNECTION_SOURCE_ID, {
@@ -1009,21 +1000,6 @@ export function MapCanvas({
     },
     [],
   );
-
-  // The old DOM light pillars floated over the map like stickers; severity columns are now drawn by
-  // Mapbox itself (lagoon-event-columns). This only clears any markers left from before.
-  const refreshVisualEffects = useCallback(() => {
-    clearVisualEffectMarkers();
-  }, [clearVisualEffectMarkers]);
-
-  const scheduleVisualEffectsRefresh = useCallback(() => {
-    if (effectDebounceRef.current) {
-      window.clearTimeout(effectDebounceRef.current);
-    }
-    effectDebounceRef.current = window.setTimeout(() => {
-      refreshVisualEffects();
-    }, 300);
-  }, [refreshVisualEffects]);
 
   const triggerSonarPulse = useCallback(
     (map: MapBoxMap, coords: [number, number], color = '#34d399', echo = true) => {
@@ -1561,6 +1537,14 @@ export function MapCanvas({
         } catch (error) {
           console.warn('[MAP] event columns skipped —', error instanceof Error ? error.message : error);
         }
+        // Columns are sized in metres for the current zoom, so rebuild while zooming (throttled), not only at the end.
+        let lastColumnBuild = 0;
+        map.on('zoom', () => {
+          const now = performance.now();
+          if (now - lastColumnBuild < 120) return;
+          lastColumnBuild = now;
+          updateEventColumnsRef.current();
+        });
         map.on('zoomend', () => updateEventColumnsRef.current());
 
         const updateTelemetry = () => {
@@ -1577,7 +1561,6 @@ export function MapCanvas({
         map.on('move', updateTelemetry);
         map.on('rotate', updateTelemetry);
         map.on('zoom', updateTelemetry);
-        map.on('moveend', scheduleVisualEffectsRefresh);
         map.on('mousemove', (event) => {
           setCursor({ lat: event.lngLat.lat, lng: event.lngLat.lng, zoom: map.getZoom() });
         });
@@ -1990,7 +1973,6 @@ export function MapCanvas({
 
         updateTelemetry();
         applyAllLayerVisibility(map, togglesRef.current);
-        scheduleVisualEffectsRefresh();
 
         if (!reducedMotionRef.current) {
           connectionDashTimerRef.current = window.setInterval(() => {
@@ -2016,9 +1998,6 @@ export function MapCanvas({
 
     return () => {
       cancelled = true;
-      if (effectDebounceRef.current) {
-        window.clearTimeout(effectDebounceRef.current);
-      }
       if (connectionDashTimerRef.current) {
         window.clearInterval(connectionDashTimerRef.current);
       }
@@ -2030,7 +2009,6 @@ export function MapCanvas({
         window.clearInterval(nightTimerRef.current);
         nightTimerRef.current = null;
       }
-      clearVisualEffectMarkers();
       readyRef.current = false;
       mapRef.current?.remove();
       mapRef.current = null;
@@ -2042,18 +2020,17 @@ export function MapCanvas({
     applyTacticalBasemapStyle,
     applyAllLayerVisibility,
     clearConnectionLines,
-    clearVisualEffectMarkers,
     clickLayerIds,
     ensureConnectionLayer,
     ensureGridLayer,
     ensureRadarLayer,
     ensureSatelliteLayer,
     onMapReadyChange,
-    scheduleVisualEffectsRefresh,
     triggerSonarPulse,
     updateConnectionLines,
   ]);
 
+  const ringCountRef = useRef(0);
   const updateEventColumnsRef = useRef<() => void>(() => {});
   updateEventColumnsRef.current = () => {
     const map = mapRef.current;
@@ -2064,6 +2041,7 @@ export function MapCanvas({
     const { columns, rings } = buildEventColumns(displayGeoRef.current.features, shown, map.getZoom());
     (map.getSource(COLUMN_SOURCE_ID) as GeoJSONSource | undefined)?.setData(columns);
     (map.getSource(RING_SOURCE_ID) as GeoJSONSource | undefined)?.setData(rings);
+    ringCountRef.current = rings.features.length;
   };
 
   const cinematicRef = useRef(cinematic);
@@ -2080,7 +2058,8 @@ export function MapCanvas({
     let last = 0;
     const tick = (now: number) => {
       frame = window.requestAnimationFrame(tick);
-      if (now - last < 50 || !map.getLayer(RING_SOURCE_ID)) return;
+      // No rings, no repaint: an idle map must stay idle.
+      if (ringCountRef.current === 0 || now - last < 50 || !map.getLayer(RING_SOURCE_ID)) return;
       last = now;
       const phase = (now / 3200) % 1;
       const t = ['%', ['+', phase, ['get', 'offset']], 1];
@@ -2218,11 +2197,6 @@ export function MapCanvas({
       features: cameraFeatures,
     });
   }, [displayGeo, ready]);
-
-  useEffect(() => {
-    if (!ready) return;
-    scheduleVisualEffectsRefresh();
-  }, [displayGeo.features, ready, scheduleVisualEffectsRefresh, toggles]);
 
   useEffect(() => {
     const map = mapRef.current;

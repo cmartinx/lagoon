@@ -2558,6 +2558,16 @@ html.nvg .nvg-grain {
   animation: landingPulse 1.6s ease-in-out infinite;
 }
 
+.landing-loading.is-stalled {
+  max-width: min(80vw, 520px);
+  text-align: center;
+  line-height: 1.7;
+  letter-spacing: 0.12em;
+  text-transform: none;
+  color: #fbbf24;
+  animation: none;
+}
+
 @keyframes landingPulse {
   50% {
     opacity: 0.35;

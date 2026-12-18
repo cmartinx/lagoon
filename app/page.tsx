@@ -83,6 +83,7 @@ const TRANSITION_MS = 1150;
 const CAMERA_NEIGHBOURS = 24;
 const ONBOARDING_STORAGE_KEY = 'lagoon-onboarding';
 const SHARE_RESET_MS = 3_000;
+const hasMapToken = Boolean(process.env.NEXT_PUBLIC_MAPBOX_TOKEN);
 const VIEW_MODE_STORAGE_KEY = 'lagoon-view-mode';
 const LAST_VISIT_STORAGE_KEY = 'lagoon-last-visit';
 
@@ -381,6 +382,17 @@ export default function HomePage() {
 
   // Surface hand-off. The globe dives forward and dissolves while the dashboard opens through an
   // expanding iris and its chrome powers on; the reverse plays when returning to the globe.
+  // The landing page is the map now, so say plainly when the map can't load instead of waiting forever.
+  const [mapSlow, setMapSlow] = useState(false);
+  useEffect(() => {
+    if (mapReady) {
+      setMapSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setMapSlow(true), 20_000);
+    return () => window.clearTimeout(timer);
+  }, [mapReady]);
+
   const shellClass = cn(
     'lagoon-shell absolute inset-0 z-10',
     cinematic && 'is-cinematic',
@@ -442,7 +454,15 @@ export default function HomePage() {
         aria-hidden={!cinematic}
       >
         <GlobeOverlayUI hintVisible={false} counts={landingCounts} onEnterDashboard={() => transitionToMap(mapView)} />
-        {!mapReady ? <div className="landing-loading">Loading the globe</div> : null}
+        {!mapReady ? (
+          hasMapToken ? (
+            <div className={cn('landing-loading', mapSlow && 'is-stalled')}>
+              {mapSlow ? 'The map is not loading. Check your connection and the Mapbox token.' : 'Loading the globe'}
+            </div>
+          ) : (
+            <div className="landing-loading is-stalled">Missing NEXT_PUBLIC_MAPBOX_TOKEN. Add it to .env.local to render the globe.</div>
+          )
+        ) : null}
       </div>
 
       <div className={shellClass}>
