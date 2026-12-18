@@ -74,3 +74,16 @@ Optional live-source keys:
 - Sources without credentials degrade gracefully to disabled/stale-safe behavior.
 - Static infrastructure overlays are bundled in `lib/infrastructure/*.json` and mirrored in `public/infrastructure/`.
 - Canary/brief history is in-memory by default (no persistent snapshot DB wired yet).
+
+## Research
+
+Lagoon keeps a local record of what it sees so that event types can be tested against market moves.
+
+- **Store:** `data/lagoon.db` (SQLite, not committed). Every recorded event keeps the time Lagoon first saw it; that time is never overwritten. Override the location with `LAGOON_DB_PATH`.
+- **Recording:** happens automatically whenever a source refreshes, and every five minutes in the background while the server is running. Set `LAGOON_RECORDER=off` to disable the background loop.
+- **History:** `npm run backfill` loads five years of magnitude 5.5+ earthquakes (USGS) and daily prices (Yahoo Finance, unofficial). Use `npm run backfill -- --years=10` for more. Archived rows are flagged, because their time of availability is an estimate.
+- **Studies:** open `/research` (RESEARCH in the header). Results are shown two ways: *reaction* (from the close before the event) and *tradable* (from the first close after it was known).
+- **Checks:** `npm run test:research`.
+
+Results are research output, not trading signals. Costs, slippage and position sizing are not modelled.
+

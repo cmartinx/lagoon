@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { SourceHealthStrip } from '@/components/layout/SourceHealthStrip';
@@ -165,6 +167,13 @@ export function Header({
         >
           IMPACT <span className="text-emerald-600/70">I</span>
         </button>
+
+        <Link
+          href="/research"
+          className="data-font whitespace-nowrap rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+        >
+          RESEARCH
+        </Link>
 
         <button
           type="button"

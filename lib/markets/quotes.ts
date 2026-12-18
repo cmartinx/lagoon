@@ -90,6 +90,12 @@ export async function getQuotes(): Promise<QuotePayload> {
   const payload: QuotePayload = { timestamp: new Date().toISOString(), source: QUOTE_SOURCE, quotes, unavailable };
 
   // Only cache a useful answer, so a temporary upstream failure is retried on the next request.
-  if (quotes.length > 0) cache.set('all', payload, CACHE_MS);
+  if (quotes.length > 0) {
+    cache.set('all', payload, CACHE_MS);
+    // Keep a timestamped copy of every reading for research.
+    void import('@/lib/research/recorder')
+      .then(({ recordPriceTicks }) => recordPriceTicks(quotes))
+      .catch((error) => console.warn('[LAGOON] recorder:', error instanceof Error ? error.message : error));
+  }
   return payload;
 }

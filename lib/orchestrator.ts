@@ -90,6 +90,14 @@ class DataOrchestrator {
         status: 'fresh',
       });
 
+      // Hand the fresh result to the research recorder. It must never be able to break a data fetch,
+      // so it runs detached and swallows its own errors.
+      void import('@/lib/research/recorder')
+        .then(({ recordSourceResult }) => recordSourceResult(sourceId, result.geoFeatures?.features))
+        .catch((recordError) => {
+          console.warn('[LAGOON] recorder:', recordError instanceof Error ? recordError.message : recordError);
+        });
+
       return result;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown fetch error';
