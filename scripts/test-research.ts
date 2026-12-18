@@ -7,6 +7,8 @@ import { runEventStudy, type DailyClose, type StudyEvent } from '@/lib/research/
 import { getDb } from '@/lib/research/db';
 import { featureToEvent, insertEvents, recordSourceResult, upsertDailyPrices } from '@/lib/research/recorder';
 import { loadEvents, loadPrices, loadSummary } from '@/lib/research/queries';
+import { falseDiscoveryAdjust, lagProfile, scanCorrelations, type NamedSeries } from '@/lib/research/correlation';
+import { scanDislocations } from '@/lib/research/dislocation';
 
 function rng(seed: number) {
   let state = seed;
@@ -159,6 +161,87 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   assert.deepEqual(loadPrices('BZ=F'), [{ day: '2026-01-02', close: 71 }]);
   assert.equal(loadSummary().layers.find((row) => row.layer === 'earthquakes')?.count, 2);
   console.log('ok  store keeps first-seen, refuses samples, tracks status changes');
+}
+
+// 7. Correlation scan: unrelated series produce no surviving results.
+{
+  const series: NamedSeries[] = Array.from({ length: 8 }, (_, index) => ({
+    id: `p${index}`,
+    label: `Price ${index}`,
+    kind: 'price' as const,
+    points: randomWalk(900, 100 + index).map((row) => ({ day: row.day, value: row.close })),
+  }));
+  const result = scanCorrelations(series);
+  assert.ok(result.tested > 100, 'many relationships tested');
+  assert.equal(result.leads.length, 0, `false leads: ${result.leads.length}`);
+  assert.equal(result.sameDay.length, 0, `false same-day: ${result.sameDay.length}`);
+  console.log(`ok  ${result.tested} unrelated relationships tested, none survive`);
+}
+
+// 8. A planted two-day lead from news attention to a price is found, with the right direction and lag.
+{
+  const base = randomWalk(900, 301);
+  const random = rng(77);
+  const attention = base.map((row) => ({ day: row.day, value: Math.exp((random() + random() + random() - 1.5) * 0.9) * 0.001 }));
+  const logs = attention.map((point) => Math.log(point.value));
+  let price = 100;
+  const follower = base.map((row, index) => {
+    const push = index >= 22 ? (logs[index - 2] - logs.slice(index - 22, index - 2).reduce((a, b) => a + b, 0) / 20) * 0.006 : 0;
+    price *= 1 + push + (random() - 0.5) * 0.012;
+    return { day: row.day, value: price };
+  });
+  const series: NamedSeries[] = [
+    { id: 'news:x', label: 'Topic X coverage', kind: 'attention', points: attention },
+    { id: 'follower', label: 'Follower', kind: 'price', points: follower },
+    ...Array.from({ length: 5 }, (_, index) => ({
+      id: `noise${index}`,
+      label: `Noise ${index}`,
+      kind: 'price' as const,
+      points: randomWalk(900, 500 + index).map((row) => ({ day: row.day, value: row.close })),
+    })),
+  ];
+  const result = scanCorrelations(series);
+  const top = result.leads[0];
+  assert.ok(top, 'a lead is reported');
+  assert.equal(top.a, 'news:x');
+  assert.equal(top.b, 'follower');
+  assert.equal(top.lag, 2);
+  assert.ok(top.r > 0.15 && top.stable);
+  assert.ok(result.leads.every((row) => row.a === 'news:x' && row.b === 'follower'), 'no other leads invented');
+  const profile = lagProfile(series[0], series[1], 5);
+  const best = profile.reduce((x, y) => (Math.abs(y.r) > Math.abs(x.r) ? y : x));
+  assert.equal(best.lag, 2);
+  console.log(`ok  planted lead found: attention leads price by ${top.lag} days (r=${top.r.toFixed(2)})`);
+}
+
+// 9. False-discovery adjustment behaves.
+{
+  const q = falseDiscoveryAdjust([0.001, 0.01, 0.03, 0.5]);
+  assert.ok(Math.abs(q[0] - 0.004) < 1e-9 && Math.abs(q[1] - 0.02) < 1e-9 && Math.abs(q[2] - 0.04) < 1e-9 && q[3] === 0.5);
+  console.log('ok  false-discovery adjustment');
+}
+
+// 10. Dislocations: a related pair pushed apart is flagged; an unrelated pair is never listed.
+{
+  const base = randomWalk(700, 901);
+  const random = rng(5);
+  let wobble = 0;
+  const twin = base.map((row, index) => {
+    wobble = wobble * 0.9 + (random() - 0.5) * 0.004;
+    // Diverges by 6% over the final fortnight.
+    const push = index > base.length - 10 ? (index - (base.length - 10)) * 0.006 : 0;
+    return { day: row.day, value: row.close * 0.8 * Math.exp(wobble + push) };
+  });
+  const result = scanDislocations([
+    { id: 'a', label: 'A', points: twin },
+    { id: 'b', label: 'B', points: base.map((row) => ({ day: row.day, value: row.close })) },
+    { id: 'c', label: 'C', points: randomWalk(700, 999).map((row) => ({ day: row.day, value: row.close })) },
+  ]);
+  assert.equal(result.pairsTested, 3);
+  assert.equal(result.results.length, 1, 'only the related pair is listed');
+  assert.ok(result.results[0].correlation > 0.8);
+  assert.ok(result.results[0].z > 2, `stretched: z=${result.results[0].z}`);
+  console.log(`ok  dislocation flagged at ${result.results[0].z.toFixed(1)} standard deviations; unrelated pairs ignored`);
 }
 
 console.log('\nall research checks passed');

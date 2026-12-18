@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
+import { CorrelationsTab } from '@/app/research/CorrelationsTab';
+import { DislocationsTab } from '@/app/research/DislocationsTab';
 import { CHOKEPOINTS } from '@/lib/data/trade-routes';
 import { GROUP_LABELS, INSTRUMENTS } from '@/lib/markets/instruments';
 import type { HorizonResult, StudyResult } from '@/lib/research/event-study';
@@ -139,6 +141,7 @@ export default function ResearchPage() {
   const [liveOnly, setLiveOnly] = useState(false);
   const [result, setResult] = useState<StudyResponse | null>(null);
   const [running, setRunning] = useState(false);
+  const [tab, setTab] = useState<'events' | 'correlations' | 'dislocations'>('events');
 
   useEffect(() => {
     fetch('/api/research/summary')
@@ -180,7 +183,7 @@ export default function ResearchPage() {
       <header className="research-header">
         <div>
           <div className="research-brand">LAGOON · RESEARCH</div>
-          <h1>When this happened, what did that do?</h1>
+          <h1>What moves markets, and what moves first?</h1>
         </div>
         <Link href="/" className="research-back">
           ← Dashboard
@@ -226,7 +229,7 @@ export default function ResearchPage() {
             <p className="research-note">
               Daily prices for {pricedSymbols.size} of {INSTRUMENTS.length} instruments · {summary.ticks.toLocaleString()} live
               price readings · {(summary.statusChanges ?? []).reduce((total, row) => total + row.count, 0)} chokepoint status
-              changes.
+              changes · {summary.newsTopics} news topics with coverage history.
             </p>
           ) : null}
         </div>
@@ -239,13 +242,33 @@ export default function ResearchPage() {
             </p>
             <pre>npm run backfill</pre>
             <p className="research-note">
-              That loads five years of magnitude 5.5+ earthquakes and daily prices. Everything Lagoon sees while it is
-              running is recorded on top of that automatically.
+              That loads five years of magnitude 5.5+ earthquakes, daily prices and news coverage by topic. Everything
+              Lagoon sees while it is running is recorded on top of that automatically.
             </p>
           </div>
         ) : null}
       </section>
 
+      <nav className="research-tabs" aria-label="Research tools">
+        {(
+          [
+            ['events', 'Event studies', 'When this happened, what did that do?'],
+            ['correlations', 'Correlations', 'What moves together, and what moves first?'],
+            ['dislocations', 'Dislocations', 'Which related prices have drifted apart?'],
+          ] as const
+        ).map(([id, label, hint]) => (
+          <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
+            <strong>{label}</strong>
+            <span>{hint}</span>
+          </button>
+        ))}
+      </nav>
+
+      {tab === 'correlations' ? <CorrelationsTab /> : null}
+      {tab === 'dislocations' ? <DislocationsTab /> : null}
+
+      {tab === 'events' ? (
+        <>
       <section className="research-controls">
         <label>
           Event type
@@ -380,12 +403,16 @@ export default function ResearchPage() {
         </section>
       ) : null}
 
+        </>
+      ) : null}
+
       <footer className="research-footer">
         <p>
           Read this as research, not as a signal to trade. &quot;Usual&quot; is the instrument&apos;s average move over the same
           number of days across the whole price history. &quot;Chance of this by luck&quot; is how often a random set of the
           same number of dates looked at least this unusual. Costs, slippage and position sizing are not modelled.
           Archived events use an estimated time of availability. Daily closes are treated as struck at 21:00 UTC.
+          Correlation is not causation, and a relationship in past data is a hypothesis to test, not a rule.
         </p>
       </footer>
     </main>

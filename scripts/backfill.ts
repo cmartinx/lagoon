@@ -6,13 +6,17 @@
 //   - Earthquakes of magnitude 5.5+ from the USGS catalogue.
 //   - Daily closes for every instrument in lib/markets/instruments.ts, from Yahoo Finance's public
 //     chart endpoint (unofficial; fine for exploration, not a substitute for a licensed price feed).
+//   - Daily news coverage for each topic in lib/research/topics.ts, from the GDELT DOC API (free, no
+//     key). GDELT decides how far back it will answer; the script reports the span it actually got.
+//     Skip with --no-news.
 //
 // Everything loaded here is flagged as backfilled. Lagoon did not see these events live, so their
 // "first seen" time is an estimate: the reported event time plus an assumed publication delay.
 
 import { INSTRUMENTS } from '@/lib/markets/instruments';
 import { closeDb, dbPath } from '@/lib/research/db';
-import { insertEvents, upsertDailyPrices, type EventRow } from '@/lib/research/recorder';
+import { insertEvents, upsertDailyPrices, upsertSeries, type EventRow } from '@/lib/research/recorder';
+import { NEWS_TOPICS, topicSeriesName } from '@/lib/research/topics';
 import { loadSummary } from '@/lib/research/queries';
 
 const yearsArg = process.argv.find((arg) => arg.startsWith('--years='));
@@ -128,6 +132,58 @@ async function backfillPrices(): Promise<{ ok: string[]; failed: string[] }> {
   return { ok, failed };
 }
 
+interface GdeltTimeline {
+  timeline?: Array<{ data?: Array<{ date?: string; value?: number; norm?: number }> }>;
+}
+
+function gdeltStamp(date: Date): string {
+  return date.toISOString().replace(/[-:T]/g, '').slice(0, 14);
+}
+
+async function backfillNews(): Promise<{ ok: string[]; failed: string[] }> {
+  const ok: string[] = [];
+  const failed: string[] = [];
+  const end = new Date();
+  const start = new Date(end);
+  start.setUTCFullYear(end.getUTCFullYear() - YEARS);
+
+  for (const topic of NEWS_TOPICS) {
+    const url =
+      'https://api.gdeltproject.org/api/v2/doc/doc?mode=timelinevolraw&format=json' +
+      `&query=${encodeURIComponent(topic.query)}&startdatetime=${gdeltStamp(start)}&enddatetime=${gdeltStamp(end)}`;
+    try {
+      const payload = await getJson<GdeltTimeline>(url);
+      // Collapse whatever resolution GDELT returns into one value per day: the share of all
+      // monitored coverage that matched, so growth in GDELT's own size does not look like a trend.
+      const byDay = new Map<string, { matched: number; total: number }>();
+      for (const point of payload.timeline?.[0]?.data ?? []) {
+        const stamp = point.date ?? '';
+        if (stamp.length < 8 || typeof point.value !== 'number') continue;
+        const day = `${stamp.slice(0, 4)}-${stamp.slice(4, 6)}-${stamp.slice(6, 8)}`;
+        const bucket = byDay.get(day) ?? { matched: 0, total: 0 };
+        bucket.matched += point.value;
+        bucket.total += typeof point.norm === 'number' ? point.norm : 0;
+        byDay.set(day, bucket);
+      }
+      const rows = [...byDay.entries()]
+        .map(([day, bucket]) => ({ day, value: bucket.total > 0 ? bucket.matched / bucket.total : bucket.matched }))
+        .sort((a, b) => a.day.localeCompare(b.day));
+      if (rows.length === 0) throw new Error('no data returned');
+
+      upsertSeries(topicSeriesName(topic.id), rows);
+      ok.push(topic.label);
+      console.log(`  ${topic.label.padEnd(30)} ${rows.length} days (${rows[0].day} → ${rows[rows.length - 1].day})`);
+    } catch (error) {
+      failed.push(topic.label);
+      console.log(`  ${topic.label.padEnd(30)} FAILED (${error instanceof Error ? error.message : error})`);
+    }
+    // GDELT asks for no more than one request every five seconds.
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+  }
+
+  return { ok, failed };
+}
+
 async function main() {
   console.log(`Lagoon backfill: ${YEARS} year${YEARS === 1 ? '' : 's'} into ${dbPath()}\n`);
 
@@ -137,11 +193,19 @@ async function main() {
   console.log('\nDaily prices (Yahoo Finance):');
   const prices = await backfillPrices();
 
+  let news: { ok: string[]; failed: string[] } | null = null;
+  if (!process.argv.includes('--no-news')) {
+    console.log('\nNews coverage by topic (GDELT; about six seconds per topic):');
+    news = await backfillNews();
+  }
+
   const summary = loadSummary();
   console.log('\nDone.');
   console.log(`  ${quakes} new earthquakes; store now holds ${summary.layers.reduce((total, row) => total + row.count, 0)} events.`);
   console.log(`  Prices loaded for ${prices.ok.length} of ${INSTRUMENTS.length} instruments.`);
   if (prices.failed.length > 0) console.log(`  No prices for: ${prices.failed.join(', ')}`);
+  if (news) console.log(`  News coverage loaded for ${news.ok.length} of ${NEWS_TOPICS.length} topics.`);
+  if (news && news.failed.length > 0) console.log(`  No coverage for: ${news.failed.join(', ')}`);
   console.log('\nOpen /research in Lagoon to run a study.');
   closeDb();
 }

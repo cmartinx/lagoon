@@ -156,3 +156,15 @@ export function upsertDailyPrices(symbol: string, rows: Array<{ day: string; clo
   })();
   return rows.length;
 }
+
+export function upsertSeries(name: string, rows: Array<{ day: string; value: number }>): number {
+  if (rows.length === 0) return 0;
+  const db = getDb();
+  const insert = db.prepare(
+    'INSERT INTO series (name, day, value) VALUES (?, ?, ?) ON CONFLICT(name, day) DO UPDATE SET value = excluded.value',
+  );
+  db.transaction(() => {
+    for (const row of rows) insert.run(name, row.day, row.value);
+  })();
+  return rows.length;
+}

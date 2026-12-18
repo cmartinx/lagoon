@@ -74,6 +74,7 @@ export interface StoreSummary {
   statusChanges: Array<{ level: string; count: number }>;
   symbols: Array<{ symbol: string; days: number; from: string; to: string }>;
   ticks: number;
+  newsTopics: number;
 }
 
 export function loadSummary(): StoreSummary {
@@ -93,5 +94,16 @@ export function loadSummary(): StoreSummary {
       .prepare('SELECT symbol, COUNT(*) AS days, MIN(day) AS "from", MAX(day) AS "to" FROM prices GROUP BY symbol ORDER BY symbol')
       .all() as StoreSummary['symbols'],
     ticks: (db.prepare('SELECT COUNT(*) AS count FROM price_ticks').get() as { count: number }).count,
+    newsTopics: (db.prepare("SELECT COUNT(DISTINCT name) AS count FROM series WHERE name LIKE 'news:%'").get() as { count: number }).count,
   };
+}
+
+export function loadSeries(name: string): Array<{ day: string; value: number }> {
+  return getDb().prepare('SELECT day, value FROM series WHERE name = ? ORDER BY day').all(name) as Array<{ day: string; value: number }>;
+}
+
+export function listSeries(): Array<{ name: string; days: number; from: string; to: string }> {
+  return getDb()
+    .prepare('SELECT name, COUNT(*) AS days, MIN(day) AS "from", MAX(day) AS "to" FROM series GROUP BY name ORDER BY name')
+    .all() as Array<{ name: string; days: number; from: string; to: string }>;
 }

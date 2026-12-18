@@ -81,8 +81,10 @@ Lagoon keeps a local record of what it sees so that event types can be tested ag
 
 - **Store:** `data/lagoon.db` (SQLite, not committed). Every recorded event keeps the time Lagoon first saw it; that time is never overwritten. Override the location with `LAGOON_DB_PATH`.
 - **Recording:** happens automatically whenever a source refreshes, and every five minutes in the background while the server is running. Set `LAGOON_RECORDER=off` to disable the background loop.
-- **History:** `npm run backfill` loads five years of magnitude 5.5+ earthquakes (USGS) and daily prices (Yahoo Finance, unofficial). Use `npm run backfill -- --years=10` for more. Archived rows are flagged, because their time of availability is an estimate.
+- **History:** `npm run backfill` loads five years of magnitude 5.5+ earthquakes (USGS), daily prices (Yahoo Finance, unofficial) and daily news coverage for the topics in `lib/research/topics.ts` (GDELT DOC API, free, no key; `--no-news` skips it). Use `npm run backfill -- --years=10` for more. Archived rows are flagged, because their time of availability is an estimate.
 - **Studies:** open `/research` (RESEARCH in the header). Results are shown two ways: *reaction* (from the close before the event) and *tradable* (from the first close after it was known).
+- **Correlations:** scans every stored series against every other for same-day links and leads of up to five trading days. Results are corrected for the number of tests and kept only if they hold in both halves of the history.
+- **Dislocations:** related instrument pairs whose price ratio has drifted from its one-year norm. These are stretched relationships, not arbitrage.
 - **Checks:** `npm run test:research`.
 
 Results are research output, not trading signals. Costs, slippage and position sizing are not modelled.

@@ -44,6 +44,14 @@ const SCHEMA = `
     PRIMARY KEY (symbol, day)
   );
 
+  -- Any other daily series worth comparing with prices, e.g. how much news coverage a topic received.
+  CREATE TABLE IF NOT EXISTS series (
+    name    TEXT NOT NULL,
+    day     TEXT NOT NULL,
+    value   REAL NOT NULL,
+    PRIMARY KEY (name, day)
+  );
+
   CREATE TABLE IF NOT EXISTS price_ticks (
     symbol  TEXT NOT NULL,
     at      INTEGER NOT NULL,
