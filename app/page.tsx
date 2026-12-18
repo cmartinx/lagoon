@@ -5,7 +5,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CameraFeedViewer } from '@/components/globe/CameraFeedViewer';
 import { CameraWall } from '@/components/panels/CameraWall';
-import { GlobeView } from '@/components/globe/GlobeView';
+import { cn } from '@/lib/utils';
+import { GlobeOverlayUI } from '@/components/globe/GlobeOverlayUI';
 import { camerasFromGeo, nearestCameras, type BrowsableCamera } from '@/lib/cameras/browse';
 import { useDataStore } from '@/lib/store/data-store';
 import { useLiveVideo, youtubeEmbedUrl } from '@/lib/ui/live-video';
@@ -117,7 +118,6 @@ export default function HomePage() {
   const [surfaceState, setSurfaceState] = useState<SurfaceState | 'loading'>('loading');
   const [mapView, setMapView] = useState<MapViewState>({ lat: 22, lng: 10, zoom: 1.55 });
   const [pendingMapView, setPendingMapView] = useState<MapViewState | null>(null);
-  const [globeSeedView, setGlobeSeedView] = useState<MapViewState | null>(null);
 
   const [intelData, setIntelData] = useState<IntelData | null>(null);
   const [opsTarget, setOpsTarget] = useState<{ lat: number; lng: number; radiusKm: number; label?: string } | null>(
@@ -186,7 +186,6 @@ export default function HomePage() {
 
       if (restoredMapView) {
         setMapView(restoredMapView);
-        setGlobeSeedView(restoredMapView);
         if (initialSurface === 'map') {
           setPendingMapView(restoredMapView);
         }
@@ -205,11 +204,24 @@ export default function HomePage() {
     }
   }, []);
 
-  const mapVisible =
-    surfaceState === 'map' || surfaceState === 'transition-to-map' || surfaceState === 'transition-to-globe';
+  // One globe for both surfaces: the map is always on screen; "globe" is the same map in landing mode.
+  const mapVisible = surfaceState === 'map' || surfaceState === 'transition-to-map';
   const mapInteractive = surfaceState === 'map';
-  const globeVisible =
-    surfaceState === 'globe' || surfaceState === 'transition-to-map' || surfaceState === 'transition-to-globe';
+  const cinematic = surfaceState === 'globe' || surfaceState === 'transition-to-globe';
+
+  // Landing legend counts, from the same feed the map draws.
+  const mapGeo = useDataStore((state) => state.mapGeo);
+  const landingCounts = useMemo(() => {
+    const count = (layers: string[]) =>
+      mapGeo.features.filter((feature) => layers.includes(String(feature.properties?.layerId ?? ''))).length;
+    return {
+      cameras: dotCameraGeo.features.length,
+      earthquakes: count(['earthquakes']),
+      conflicts: count(['conflicts', 'gdelt-conflict']),
+      fires: count(['fires']),
+      conflictsAreSample: mapGeo.features.some((feature) => feature.properties?.sourceId === 'conflicts-static'),
+    };
+  }, [dotCameraGeo.features.length, mapGeo.features]);
 
   const startTransition = (next: SurfaceState) => {
     setSurfaceState(next);
@@ -248,7 +260,6 @@ export default function HomePage() {
     }
 
     if (surfaceState === 'globe' || surfaceState === 'transition-to-globe') return;
-    setGlobeSeedView(mapView);
     startTransition('transition-to-globe');
   };
 
@@ -370,19 +381,25 @@ export default function HomePage() {
 
   // Surface hand-off. The globe dives forward and dissolves while the dashboard opens through an
   // expanding iris and its chrome powers on; the reverse plays when returning to the globe.
-  const mapShellClass = useMemo(() => {
-    if (surfaceState === 'map') return 'surface surface-map is-active';
-    if (surfaceState === 'transition-to-map') return 'surface surface-map is-entering';
-    if (surfaceState === 'transition-to-globe') return 'surface surface-map is-leaving';
-    return 'surface surface-map is-hidden';
-  }, [surfaceState]);
+  const shellClass = cn(
+    'lagoon-shell absolute inset-0 z-10',
+    cinematic && 'is-cinematic',
+    surfaceState === 'transition-to-map' && 'is-wrapping',
+  );
 
-  const globeShellClass = useMemo(() => {
-    if (surfaceState === 'globe') return 'surface surface-globe is-active';
-    if (surfaceState === 'transition-to-globe') return 'surface surface-globe is-entering';
-    if (surfaceState === 'transition-to-map') return 'surface surface-globe is-leaving';
-    return 'surface surface-globe is-hidden';
-  }, [surfaceState]);
+  // Landing keys: Enter or G opens the dashboard right where the globe is pointing.
+  useEffect(() => {
+    if (surfaceState !== 'globe') return;
+    const handler = (event: KeyboardEvent) => {
+      if (event.target instanceof HTMLElement && ['INPUT', 'TEXTAREA'].includes(event.target.tagName)) return;
+      if (event.key === 'Enter' || event.key.toLowerCase() === 'g') {
+        event.preventDefault();
+        transitionToMap(mapView);
+      }
+    };
+    window.addEventListener('keydown', handler);
+    return () => window.removeEventListener('keydown', handler);
+  });
 
   if (!mounted || surfaceState === 'loading') {
     return (
@@ -415,19 +432,19 @@ export default function HomePage() {
     <main id="lagoon-root" className="relative h-screen overflow-hidden bg-bg-primary text-text-primary">
       <PwaRegister />
 
-      <div className={`absolute inset-0 z-20 ${globeShellClass}`}>
-        <GlobeView
-          visible={globeVisible}
-          initialMapView={globeSeedView}
-          onEnterDashboard={(view) => transitionToMap(view)}
-          onFocusLocation={(location) => {
-            setOpsTarget(location);
-          }}
-        />
+      <div
+        className={cn(
+          'landing-overlay',
+          surfaceState === 'transition-to-map' && 'is-leaving',
+          surfaceState === 'map' && 'is-hidden',
+        )}
+        aria-hidden={!cinematic}
+      >
+        <GlobeOverlayUI hintVisible={false} counts={landingCounts} onEnterDashboard={() => transitionToMap(mapView)} />
       </div>
 
-      <div className={`absolute inset-0 z-10 ${mapShellClass}`}>
-        <div className="flex h-full flex-col">
+      <div className={shellClass}>
+        <div className="map-column flex h-full flex-col">
           <Header
             coords={{ lat: mapView.lat, lng: mapView.lng }}
             zoom={mapView.zoom}
@@ -443,10 +460,11 @@ export default function HomePage() {
             onToggleGlobe={() => transitionToGlobe()}
           />
 
-          <section className="relative min-h-0 flex-1 pt-9">
+          <section className="map-stage relative min-h-0 flex-1 pt-9">
             <MapCanvas
               viewMode={viewMode}
-              interactive={mapInteractive}
+              interactive={surfaceState === 'map' || surfaceState === 'globe'}
+              cinematic={cinematic}
               panelOpen={Boolean(activePanel)}
               desiredView={pendingMapView}
               onMapReadyChange={setMapReady}
@@ -601,13 +619,7 @@ export default function HomePage() {
       </div>
 
       {surfaceState === 'transition-to-map' || surfaceState === 'transition-to-globe' ? (
-        <div className={`surface-sweep ${surfaceState === 'transition-to-map' ? 'is-opening' : 'is-closing'}`} aria-hidden="true">
-          <span className="surface-sweep-ring" />
-          <span className="surface-sweep-ring is-second" />
-          <span className="surface-sweep-label">
-            {surfaceState === 'transition-to-map' ? 'ACQUIRING · DASHBOARD LINK' : 'RETURNING TO ORBIT'}
-          </span>
-        </div>
+        <div className={cn('hud-scan', surfaceState === 'transition-to-map' ? 'is-opening' : 'is-closing')} aria-hidden="true" />
       ) : null}
 
       <TacticalOverlays viewMode={viewMode} isMapMode={mapVisible} />

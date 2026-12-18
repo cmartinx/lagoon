@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { COMMODITIES } from '@/lib/data/trade-routes';
-import { SEVERITY_RAMP_CSS } from '@/lib/globe/GlobeDots';
+import { SEVERITY_RAMP_CSS } from '@/lib/geo/severity';
 
 interface GlobeLegendCounts {
   cameras: number;
