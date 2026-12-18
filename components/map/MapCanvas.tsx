@@ -344,8 +344,8 @@ function addEventColumnLayers(map: MapBoxMap) {
           'raster-opacity': 0,
           'raster-opacity-transition': { duration: 1100, delay: 0 },
           // Dimmed and desaturated so it sits in the graphite palette instead of reading as a photo.
-          'raster-brightness-max': 0.52,
-          'raster-saturation': -0.45,
+          'raster-brightness-max': 0.4,
+          'raster-saturation': -0.6,
           'raster-contrast': 0.1,
         },
       } as AnyLayer,
@@ -2112,6 +2112,9 @@ export function MapCanvas({
       }
     }
     safeSetPaint(map, CINEMATIC_SATELLITE_ID, 'raster-opacity', cinematic ? 1 : 0);
+    // The landing globe uses the full height (no header gap); let the canvas follow the container.
+    const resize = window.setTimeout(() => map.resize(), 380);
+    return () => window.clearTimeout(resize);
   }, [cinematic, ready]);
 
   // A slow turn while nobody is touching the landing globe.

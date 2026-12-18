@@ -2423,7 +2423,7 @@ html.nvg .nvg-grain {
 .lagoon-shell .map-root > :not(.map-container) {
   transition:
     opacity 0.35s ease,
-    transform 0.35s ease;
+    translate 0.35s ease;
 }
 
 .lagoon-shell.is-cinematic .map-column > :not(.map-stage),
@@ -2434,7 +2434,15 @@ html.nvg .nvg-grain {
 }
 
 .lagoon-shell.is-cinematic .map-column > header {
-  transform: translateY(-100%);
+  translate: 0 -100%;
+}
+
+.lagoon-shell .map-stage {
+  transition: padding-top 0.35s ease;
+}
+
+.lagoon-shell.is-cinematic .map-stage {
+  padding-top: 0;
 }
 
 /* Hide Mapbox's own corner controls on the landing globe; attribution stays. */
@@ -2444,6 +2452,7 @@ html.nvg .nvg-grain {
   pointer-events: none;
 }
 
+/* Uses the separate translate property, so it never overrides an element's own centring transform. */
 /* Wrap on: each band of the HUD locks on as the scan line passes it. */
 .lagoon-shell.is-wrapping .map-column > header {
   animation: hudLock 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) 0.06s both;
@@ -2464,7 +2473,7 @@ html.nvg .nvg-grain {
 @keyframes hudLock {
   0% {
     opacity: 0;
-    transform: translateY(-6px);
+    translate: 0 -6px;
     filter: brightness(2.6);
   }
   45% {
@@ -2475,7 +2484,7 @@ html.nvg .nvg-grain {
   }
   100% {
     opacity: 1;
-    transform: none;
+    translate: none;
     filter: none;
   }
 }
