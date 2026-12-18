@@ -59,6 +59,8 @@ export function featureToEvent(feature: GeoJSON.Feature, now: number): EventRow 
   const magnitude = typeof props.magnitude === 'number' ? props.magnitude : null;
   if (layer === 'earthquakes' && (magnitude ?? 0) < MIN_RECORDED_MAGNITUDE) return null;
 
+  if (layer === 'volcanoes') return volcanoToEvent(feature, props, now);
+
   const rawId = feature.id ?? props.id ?? props.url ?? props.title;
   if (rawId === undefined || rawId === null || rawId === '') return null;
 
@@ -76,6 +78,36 @@ export function featureToEvent(feature: GeoJSON.Feature, now: number): EventRow 
     magnitude,
     // A source can report a future or garbage time; never let an event predate reality by being "after now".
     eventTime: Math.min(eventTime, now),
+    firstSeen: now,
+    props,
+  };
+}
+
+// The volcano feed is two things at once: the whole Smithsonian catalogue (about 1,200 volcanoes that
+// simply exist) and the short USGS list of volcanoes at a raised alert level. Only the second is news.
+// The feed numbers its alerts by position in the list, so the id is built from the volcano's name
+// instead; otherwise a volcano would change identity whenever the list above it changed. The alert level
+// is stored as the magnitude (1 advisory, 2 watch, 3 warning), so a change of level is logged as a
+// revision and a "watch or higher" study counts from the moment the volcano first reached watch.
+// Limit: a volcano that calms down and is raised again months later is still the same event here.
+const VOLCANO_LEVELS: Record<string, number> = { ADVISORY: 1, WATCH: 2, WARNING: 3 };
+
+function volcanoToEvent(feature: GeoJSON.Feature, props: Record<string, unknown>, now: number): EventRow | null {
+  const level = String(props.alertLevel ?? '').toUpperCase();
+  const magnitude = VOLCANO_LEVELS[level];
+  const name = String(props.name ?? '').trim();
+  if (!magnitude || !name) return null;
+  const point = feature.geometry?.type === 'Point' ? feature.geometry.coordinates : null;
+  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  return {
+    id: `volcanoes:usgs:${slug}`.slice(0, 300),
+    layer: 'volcanoes',
+    source: String(props.sourceId ?? 'volcanoes'),
+    title: `${name}: ${level.toLowerCase()} alert`.slice(0, 300),
+    lat: point ? point[1] : null,
+    lng: point ? point[0] : null,
+    magnitude,
+    eventTime: now,
     firstSeen: now,
     props,
   };

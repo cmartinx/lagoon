@@ -7,6 +7,7 @@ export const LAYER_LABELS: Record<string, string> = {
   'gdelt-disaster': 'Disaster reports (news)',
   'gdelt-breaking': 'Breaking reports (news)',
   volcanoes: 'Volcano alerts',
+  'volcano-catalogue': 'Volcano catalogue (not events)',
   'gdacs-disasters': 'Disaster alerts',
   outbreaks: 'Disease outbreaks',
   'internet-outages': 'Internet outages',

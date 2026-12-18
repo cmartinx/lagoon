@@ -129,6 +129,9 @@ function migrate(database: Database.Database) {
     database.exec('UPDATE events SET last_seen = first_seen WHERE last_seen IS NULL');
   }
   database.exec('CREATE INDEX IF NOT EXISTS events_first_seen ON events (first_seen)');
+  // Earlier versions recorded the whole volcano catalogue, and alerts under ids that shifted, as events.
+  // Nothing is deleted: those rows are moved to their own type so they stay out of volcano studies.
+  database.exec("UPDATE events SET layer = 'volcano-catalogue' WHERE layer = 'volcanoes' AND id NOT LIKE 'volcanoes:usgs:%'");
 }
 
 export function closeDb() {

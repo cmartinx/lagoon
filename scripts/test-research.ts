@@ -322,7 +322,24 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   assert.ok(coverage.passes >= 5, 'every pass is logged, empty ones too');
   assert.equal(coverage.days.length, 3);
   assert.ok(coverage.revisionsTotal >= 1);
-  console.log('ok  event log: first sighting frozen, revisions appended with their own time, passes logged');
+
+  // Volcanoes: the catalogue is not news; an alert is, keyed by name so it survives the list reordering.
+  const volcano = (id: string, extra: Record<string, unknown>): GeoJSON.Feature => ({
+    type: 'Feature',
+    id,
+    geometry: { type: 'Point', coordinates: [-155.3, 19.4] },
+    properties: { layerId: 'volcanoes', sourceId: 'volcanoes', ...extra },
+  });
+  const catalogue = volcano('E3WebApp_HoloceneVolcanoes.1', { VOLCANO_NAME: 'Kilauea' });
+  assert.equal(recordSourceResult('volcanoes', [catalogue, volcano('usgs-volcano-0', { name: 'Kilauea', alertLevel: 'ADVISORY' })], 1_750_002_000_000), 1);
+  // Same volcano, now second in the list and raised to watch: a revision, not a new event.
+  assert.equal(recordSourceResult('volcanoes', [catalogue, volcano('usgs-volcano-1', { name: 'Kilauea', alertLevel: 'WATCH' })], 1_750_002_300_000), 0);
+  const watch = loadEvents({ layer: 'volcanoes', minMagnitude: 2 });
+  assert.equal(watch.length, 1);
+  assert.equal(watch[0].id, 'volcanoes:usgs:kilauea');
+  assert.equal(watch[0].time, 1_750_002_300_000, 'counts from when it reached watch');
+  assert.equal(loadEvents({ layer: 'volcanoes' }).length, 1, 'catalogue entries are not events');
+  console.log('ok  event log: first sighting frozen, revisions appended with their own time, passes logged; volcano catalogue left out');
 }
 
 // 10. Hypotheses: held-out judging, costs, small-sample flags, attempt counting.
