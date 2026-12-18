@@ -8,6 +8,7 @@ import type { PredictionMarket } from '@/lib/prediction/types';
 import { loadAllSeries } from '@/lib/research/series-loader';
 import { upsertSeries } from '@/lib/research/recorder';
 import assert from 'node:assert/strict';
+import { dailyChange } from '@/lib/markets/quotes';
 
 process.env.LAGOON_DB_PATH = ':memory:';
 
@@ -537,6 +538,26 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   assert.equal(gaps.results[0].kind, 'odds');
   assert.ok(Math.abs(gaps.results[0].z) > 2 && Math.abs(Math.abs(gaps.results[0].ratio) - 0.1) < 0.03, `venues pulled apart: ${gaps.results[0].ratio}`);
   console.log(`ok  prediction-market odds: histories read, markets picked by topic, cross-venue gap of ${Math.abs(gaps.results[0].ratio * 100).toFixed(0)} points flagged`);
+}
+
+// 17. Quote changes: measured against the previous session, withheld when stale or implausible.
+{
+  const day = 86_400;
+  const bars = [100, 101, 102, 103, 104, 105, 106].map((close, i) => ({ time: 1_700_000_000 + i * day, close }));
+  const now = 1_700_000_000 + 7 * day;
+  // Session open: the last bar is the live price, so compare with the bar before it.
+  assert.ok(Math.abs(dailyChange(bars, 106, now).changePct! - (106 / 105 - 1) * 100) < 1e-9);
+  // Today's bar missing: the last bar is yesterday's close. This used to report a two-day change.
+  assert.ok(Math.abs(dailyChange(bars, 107, now).changePct! - (107 / 106 - 1) * 100) < 1e-9);
+  assert.ok(Math.abs(dailyChange(bars, 107, now).weekChangePct! - (107 / 102 - 1) * 100) < 1e-9);
+  // A thin contract whose last close is weeks old has no daily change to speak of.
+  assert.equal(dailyChange(bars, 107, now + 30 * day).changePct, null);
+  // An 80% one-day jump in a commodity is a bad print, not a move; a volatility index can do it.
+  const jump = dailyChange(bars, 190, now);
+  assert.equal(jump.changePct, null);
+  assert.equal(jump.suspect, true);
+  assert.ok(dailyChange(bars, 190, now, { volatile: true }).changePct! > 79);
+  console.log('ok  quotes: change against the previous session; stale and implausible changes withheld');
 }
 
 console.log('\nall research checks passed');

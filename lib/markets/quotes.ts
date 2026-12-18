@@ -30,7 +30,8 @@ export interface QuotePayload {
 interface YahooChart {
   chart?: {
     result?: Array<{
-      meta?: { regularMarketPrice?: number; currency?: string };
+      meta?: { regularMarketPrice?: number; regularMarketTime?: number; currency?: string };
+      timestamp?: number[];
       indicators?: { quote?: Array<{ close?: Array<number | null> }> };
     }>;
   };
@@ -42,6 +43,42 @@ export const QUOTE_SOURCE = 'Yahoo Finance (delayed quotes); crypto from Coinbas
 
 function pctChange(from: number | undefined, to: number): number | null {
   return typeof from === 'number' && from !== 0 ? ((to - from) / from) * 100 : null;
+}
+
+// A one-day move bigger than this is far more likely to be a bad print or a contract roll in a thin
+// future than a real move, so the change is withheld instead of shown. Volatility indices are exempt.
+const MAX_PLAUSIBLE_DAY_PCT = 40;
+const MAX_PREVIOUS_CLOSE_AGE_S = 7 * 86_400;
+
+// Day-on-day and week-on-week change for a quote, from daily bars that may have gaps.
+// While a session is open the last bar is today's and equals the live price, so the comparison is the bar
+// before it. If today's bar is missing, the last bar is already the previous close. Taking "two bars
+// back" in both cases, as this used to, turned a missing bar into a two-day change.
+export function dailyChange(
+  bars: Array<{ time: number | null; close: number }>,
+  price: number,
+  marketTime: number | null,
+  options: { volatile?: boolean } = {},
+): { changePct: number | null; weekChangePct: number | null; suspect: boolean } {
+  const last = bars[bars.length - 1];
+  if (!last) return { changePct: null, weekChangePct: null, suspect: false };
+  const lastIsLive = Math.abs(last.close - price) <= Math.abs(price) * 1e-9;
+  const previousIndex = lastIsLive ? bars.length - 2 : bars.length - 1;
+  const previous = bars[previousIndex];
+  const reference = marketTime ?? last.time;
+  // A thin contract can go days without a trade; a "daily" change against a week-old close is not one.
+  const stale = Boolean(previous && previous.time !== null && reference !== null && reference - previous.time > MAX_PREVIOUS_CLOSE_AGE_S);
+  let changePct = previous && !stale ? pctChange(previous.close, price) : null;
+  let weekChangePct = pctChange(bars[previousIndex - 4]?.close, price);
+  let suspect = false;
+  if (!options.volatile) {
+    if (changePct !== null && Math.abs(changePct) > MAX_PLAUSIBLE_DAY_PCT) {
+      changePct = null;
+      suspect = true;
+    }
+    if (weekChangePct !== null && Math.abs(weekChangePct) > MAX_PLAUSIBLE_DAY_PCT * 2) weekChangePct = null;
+  }
+  return { changePct, weekChangePct, suspect };
 }
 
 async function fetchCoinbaseQuote(instrument: Instrument): Promise<Quote | null> {
@@ -77,11 +114,15 @@ async function fetchQuote(instrument: Instrument): Promise<Quote | null> {
 
   const payload = (await response.json()) as YahooChart;
   const result = payload.chart?.result?.[0];
-  const series = (result?.indicators?.quote?.[0]?.close ?? []).filter(
-    (value): value is number => typeof value === 'number' && Number.isFinite(value),
-  );
+  const times = result?.timestamp ?? [];
+  const bars = (result?.indicators?.quote?.[0]?.close ?? [])
+    .map((close, index) => ({ time: typeof times[index] === 'number' ? times[index] : null, close }))
+    .filter((bar): bar is { time: number | null; close: number } => typeof bar.close === 'number' && Number.isFinite(bar.close));
+  const series = bars.map((bar) => bar.close);
   const price = result?.meta?.regularMarketPrice ?? series[series.length - 1];
   if (typeof price !== 'number' || !Number.isFinite(price)) return null;
+  const change = dailyChange(bars, price, result?.meta?.regularMarketTime ?? null, { volatile: instrument.id === 'vix' });
+  if (change.suspect) console.warn(`[LAGOON] quotes: ${instrument.name} shows an implausible one-day move; change withheld`);
 
   return {
     id: instrument.id,
@@ -92,9 +133,9 @@ async function fetchQuote(instrument: Instrument): Promise<Quote | null> {
     commodity: instrument.commodity,
     price,
     currency: result?.meta?.currency ?? 'USD',
-    // Day-on-day from the last two daily closes; five sessions back for the week.
-    changePct: pctChange(series[series.length - 2], price),
-    weekChangePct: pctChange(series[series.length - 6], price),
+    // Against the previous session's close; five sessions back for the week.
+    changePct: change.changePct,
+    weekChangePct: change.weekChangePct,
     series: series.slice(-22),
   };
 }

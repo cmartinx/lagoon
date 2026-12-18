@@ -230,7 +230,8 @@ export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}
         const r = pearson(x, y);
         // Series that trend from one day to the next carry less independent information than their length suggests.
         const persistence = lagOneAutocorrelation(x) * lagOneAutocorrelation(y);
-        const effectiveN = Math.max(4, (x.length * (1 - persistence)) / (1 + persistence));
+        // Never credit more evidence than there are days: two series that each zigzag would otherwise count for more.
+        const effectiveN = Math.min(x.length, Math.max(4, (x.length * (1 - persistence)) / (1 + persistence)));
 
         const half = Math.floor(x.length / 2);
         const rFirstHalf = pearson(x.slice(0, half), y.slice(0, half));
