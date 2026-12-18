@@ -561,7 +561,9 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   assert.equal(jump.suspect, true);
   assert.ok(dailyChange(bars, 190, now, { volatile: true }).changePct! > 79);
   console.log('ok  quotes: change against the previous session; stale and implausible changes withheld');
-// 9. Point-in-time log: revisions are appended, not overwritten; passes are logged; thresholds use the revision time.
+}
+
+// 18. Point-in-time log: revisions are appended, not overwritten; passes are logged; thresholds use the revision time.
 {
   const quake = (magnitude: number, title: string): GeoJSON.Feature => ({
     type: 'Feature',
@@ -613,7 +615,7 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   console.log('ok  event log: first sighting frozen, revisions appended with their own time, passes logged; volcano catalogue left out');
 }
 
-// 10. Hypotheses: held-out judging, costs, small-sample flags, attempt counting.
+// 19. Hypotheses: held-out judging, costs, small-sample flags, attempt counting.
 {
   const prices = randomWalk(1500, 77);
   const dayTime = (index: number) => Date.parse(`${prices[index].day}T12:00:00Z`);
