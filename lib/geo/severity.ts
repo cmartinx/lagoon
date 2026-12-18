@@ -10,7 +10,7 @@ export const SEVERITY_STOPS: Array<[number, string]> = [
 export const SEVERITY_RAMP_CSS = SEVERITY_STOPS.map(([stop, color]) => `${color} ${Math.round(stop * 100)}%`).join(', ');
 
 // Built-in fallback data must never pass for live events.
-export const SAMPLE_COLOR = '#4b5256';
+export const SAMPLE_COLOR = '#8a9399';
 
 const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 

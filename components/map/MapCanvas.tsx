@@ -344,7 +344,7 @@ function addEventColumnLayers(map: MapBoxMap) {
           'raster-opacity': 0,
           'raster-opacity-transition': { duration: 1100, delay: 0 },
           // Dimmed and desaturated so it sits in the graphite palette instead of reading as a photo.
-          'raster-brightness-max': 0.4,
+          'raster-brightness-max': 0.3,
           'raster-saturation': -0.6,
           'raster-contrast': 0.1,
         },
@@ -384,10 +384,11 @@ function addEventColumnLayers(map: MapBoxMap) {
       'fill-extrusion-color': ['get', 'color'],
       'fill-extrusion-height': ['get', 'height'],
       'fill-extrusion-base': 0,
-      'fill-extrusion-opacity': 0.88,
-      'fill-extrusion-vertical-gradient': true,
-      // Lit from within, so a column reads on the night side too.
-      'fill-extrusion-emissive-strength': 0.7,
+      'fill-extrusion-opacity': 0.95,
+      'fill-extrusion-vertical-gradient': false,
+      // Lit from within, so a column reads as light on the night side and never as a grey pipe.
+      'fill-extrusion-emissive-strength': 1,
+      'fill-extrusion-ambient-occlusion-intensity': 0,
     },
   } as AnyLayer);
 }

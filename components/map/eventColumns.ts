@@ -58,9 +58,9 @@ export function buildEventColumns(
 
     const sample = isSampleFeature(props);
     const mpp = metersPerPixel(zoom, lat);
-    // Height stays under ~4,500 km so the tallest column never dwarfs a continent at orbit.
-    const heightM = Math.min((14 + 120 * severity ** 1.2) * mpp, 4_500_000);
-    const radiusM = (2.6 + 2.6 * severity) * mpp;
+    // Thin light columns, not pipes. Height stays under ~1,800 km so columns at the limb don't jut into space.
+    const heightM = Math.min((10 + 70 * severity ** 1.2) * mpp, 1_800_000);
+    const radiusM = (1.3 + 1.2 * severity) * mpp;
     const color = sample ? SAMPLE_COLOR : severityHex(severity);
     const id = String(feature.id ?? `${layerId}-${lat}-${lng}`);
 
