@@ -12,6 +12,8 @@ export interface StudyEvent {
   // The earliest moment the event could be acted on (first_seen), ms since epoch.
   time: number;
   magnitude?: number | null;
+  // Loaded from an archive, so `time` is an estimate of when it was first knowable.
+  backfilled?: boolean;
 }
 
 export interface HorizonResult {
@@ -53,24 +55,24 @@ const PATH_BEFORE = 5;
 const PATH_AFTER = 10;
 const MIN_RELIABLE_EVENTS = 20;
 
-function mean(values: number[]): number {
+export function mean(values: number[]): number {
   return values.reduce((total, value) => total + value, 0) / values.length;
 }
 
-function median(values: number[]): number {
+export function median(values: number[]): number {
   const sorted = [...values].sort((a, b) => a - b);
   const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
 }
 
-function stdev(values: number[]): number {
+export function stdev(values: number[]): number {
   if (values.length < 2) return 0;
   const m = mean(values);
   return Math.sqrt(values.reduce((total, value) => total + (value - m) ** 2, 0) / (values.length - 1));
 }
 
 // Small deterministic generator so a study gives the same answer every time it is run.
-function mulberry32(seed: number) {
+export function mulberry32(seed: number) {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
@@ -81,7 +83,7 @@ function mulberry32(seed: number) {
   };
 }
 
-function utcDay(time: number): string {
+export function utcDay(time: number): string {
   return new Date(time).toISOString().slice(0, 10);
 }
 
@@ -90,12 +92,12 @@ function utcDay(time: number): string {
 // day's close; otherwise the first usable close is the next trading day's.
 const CLOSE_CUTOFF_HOUR_UTC = 20;
 
-function firstTradableDayKey(time: number): string {
+export function firstTradableDayKey(time: number): string {
   return utcDay(time + (24 - CLOSE_CUTOFF_HOUR_UTC) * 3_600_000);
 }
 
 // Index of the first trading day on or after the given day key.
-function firstCloseOnOrAfter(days: string[], dayKey: string): number {
+export function firstCloseOnOrAfter(days: string[], dayKey: string): number {
   let low = 0;
   let high = days.length;
   while (low < high) {
