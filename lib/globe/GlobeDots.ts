@@ -61,6 +61,13 @@ const DOT_PRIORITY: Record<GlobeDotType, number> = {
 // Interface layers keep the restrained green / graphite; only events use the severity ramp.
 const CAMERA_COLOR = new THREE.Color(0x34d399);
 const NEWS_COLOR = new THREE.Color(0xb4bcc2);
+// Built-in fallback data must never pass for live events: it draws in flat grey and never pulses.
+const SAMPLE_COLOR = new THREE.Color(0x6b7378);
+
+function isSample(dot: GlobeDot): boolean {
+  const props = (dot.data?.representative as Record<string, unknown> | undefined) ?? dot.data ?? {};
+  return props.sourceId === 'conflicts-static' || Boolean(props.sample);
+}
 
 // Severity ramp, separate from the interface green: sand -> amber -> orange -> red.
 const SEVERITY_STOPS: Array<[number, THREE.Color]> = [
@@ -123,6 +130,7 @@ export function dotSeverity(dot: GlobeDot): number {
 }
 
 export function dotColorHex(dot: GlobeDot): number {
+  if (isSample(dot)) return SAMPLE_COLOR.getHex();
   if (dot.type === 'camera') return CAMERA_COLOR.getHex();
   if (dot.type === 'news') return NEWS_COLOR.getHex();
   return severityColor(dotSeverity(dot)).getHex();
@@ -438,6 +446,7 @@ export class GlobeDotSystem {
   }
 
   private colorFor(dot: GlobeDot, severity: number): THREE.Color {
+    if (isSample(dot)) return SAMPLE_COLOR.clone();
     if (dot.type === 'camera') return CAMERA_COLOR.clone();
     if (dot.type === 'news') return NEWS_COLOR.clone();
     return severityColor(severity);
@@ -510,7 +519,7 @@ export class GlobeDotSystem {
       anchor.add(column);
 
       // Only the serious events breathe; everything else holds still.
-      if (severity >= 0.6 && !this.reducedMotion) {
+      if (severity >= 0.7 && !this.reducedMotion && !isSample(dot)) {
         pulseMaterial = new THREE.MeshBasicMaterial({
           color,
           transparent: true,

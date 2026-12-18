@@ -468,7 +468,9 @@ export function GlobeView({ visible, initialMapView, onEnterDashboard, onFocusLo
     scene.setDots(clusterDots(allDots, radius));
 
     // New serious events announce themselves once with a ripple across the surface.
-    const criticalDots = allDots.filter((dot) => dot.type !== 'camera' && dot.type !== 'news' && dotSeverity(dot) >= 0.6);
+    const criticalDots = allDots.filter(
+      (dot) => dot.type !== 'camera' && dot.type !== 'news' && dot.data?.sourceId !== 'conflicts-static' && dotSeverity(dot) >= 0.6,
+    );
 
     for (const dot of criticalDots.slice(0, 20)) {
       if (seenCriticalRef.current.has(dot.id)) continue;
