@@ -33,7 +33,8 @@ export async function collectDay(provider: SocialProvider, topic: SocialTopic, d
   const daily = aggregateDaily(inWindow).find((row) => row.day === day);
 
   const sampled = daily?.posts ?? 0;
-  const capped = sampled >= limit;
+  // Each term has its own share of the cap, so one busy term can be cut short while the day's total stays under it.
+  const capped = sampled >= limit || Boolean(result.truncated);
   // StockTwits only reaches recent messages, so its counts say nothing about volume.
   const volume =
     provider.id === 'stocktwits' ? null : typeof result.totalMatches === 'number' ? result.totalMatches : capped ? null : sampled;

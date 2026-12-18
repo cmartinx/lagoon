@@ -84,6 +84,9 @@ async function main() {
     assert.equal(cappedOutcome.volume, null, 'a capped sample is not a volume');
     assert.ok(cappedOutcome.tone! < 0);
 
+    const cutShort: SocialProvider = { ...few, id: 'cutshort', search: async (terms, window) => ({ ...(await few.search(terms, window)), truncated: true }) };
+    assert.equal((await collectDay(cutShort, topic, '2026-02-10')).volume, null, 'a search cut short for one term is not a volume');
+
     const totalled = fakeProvider('totalled', (window) => [{ id: 'x', text: 'bullish', createdAt: window.since.getTime() }], 1234);
     assert.equal((await collectDay(totalled, topic, '2026-02-10')).volume, 1234, 'network total wins');
     assert.equal((await collectDay(totalled, topic, '2026-02-10')).tone, null, 'too few scored posts: no tone stored');

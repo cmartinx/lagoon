@@ -65,6 +65,7 @@ export const blueskyProvider: SocialProvider = {
     const posts: SocialPost[] = [];
     const seen = new Set<string>();
     let totalMatches: number | undefined;
+    let truncated = false;
     const perTerm = Math.max(25, Math.ceil(window.limit / terms.length));
 
     for (const term of terms) {
@@ -81,7 +82,8 @@ export const blueskyProvider: SocialProvider = {
         });
         if (cursor) params.set('cursor', cursor);
         const page = await searchOnce(params);
-        if (typeof page.hitsTotal === 'number') totalMatches = (totalMatches ?? 0) + page.hitsTotal;
+        // Every page of a search repeats the same total, so count it once per term, on the first page.
+        if (!cursor && typeof page.hitsTotal === 'number') totalMatches = (totalMatches ?? 0) + page.hitsTotal;
         for (const item of page.posts ?? []) {
           const text = item.record?.text ?? '';
           const created = Date.parse(item.record?.createdAt ?? item.indexedAt ?? '');
@@ -93,8 +95,9 @@ export const blueskyProvider: SocialProvider = {
         cursor = page.posts?.length ? page.cursor : undefined;
         await sleep(250);
       } while (cursor && fetched < perTerm);
+      if (cursor) truncated = true;
     }
 
-    return { posts, totalMatches };
+    return { posts, totalMatches, truncated };
   },
 };

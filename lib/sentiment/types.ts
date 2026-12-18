@@ -20,6 +20,9 @@ export interface SearchResult {
   // The network's own count of matches in the window, when it gives one. Without it, volume is the
   // number of posts sampled, which is capped by `limit`.
   totalMatches?: number;
+  // The search stopped at its cap for at least one term while more posts remained, so the number of
+  // posts returned is a sample size, not a count of what was posted.
+  truncated?: boolean;
 }
 
 export interface SocialProvider {
