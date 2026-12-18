@@ -20,6 +20,10 @@
 //
 // Keys are optional and read from .env.local: FRED_API_KEY (falls back to FRED's public download)
 // and EIA_API_KEY (skipped without it).
+//   - Social sentiment (opt in with --social): daily posting volume and tone per topic, from Bluesky by
+//     default (free). --social-days=90 sets how far back (Bluesky only exists from 2023, and is thin
+//     before late 2024). --social-provider=x uses X instead, which needs X_BEARER_TOKEN and costs money.
+//     --only=social skips everything else. About 20 minutes for 90 days of Bluesky.
 //
 // Everything loaded here is flagged as backfilled. Lagoon did not see these events live, so their
 // "first seen" time is an estimate: the reported event time plus an assumed publication delay.
@@ -41,9 +45,15 @@ for (const file of ['.env.local', '.env']) {
     // No such file: every key is optional.
   }
 }
+import { backfillSocial, type SocialBackfillResult } from '@/lib/sentiment/backfill';
 
 const yearsArg = process.argv.find((arg) => arg.startsWith('--years='));
 const YEARS = Math.min(25, Math.max(1, Number(yearsArg?.split('=')[1] ?? 5) || 5));
+const argValue = (name: string) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1];
+const ONLY_SOCIAL = argValue('only') === 'social';
+const SOCIAL = ONLY_SOCIAL || process.argv.includes('--social');
+const SOCIAL_DAYS = Math.min(1100, Math.max(1, Number(argValue('social-days') ?? 90) || 90));
+const SOCIAL_PROVIDER = argValue('social-provider') ?? 'bluesky';
 const MIN_MAGNITUDE = 5.5;
 // USGS usually publishes a reviewed location within tens of minutes; assume half an hour.
 const ASSUMED_PUBLICATION_DELAY_MS = 30 * 60_000;
@@ -299,27 +309,37 @@ async function main() {
   console.log(`Lagoon backfill: ${YEARS} year${YEARS === 1 ? '' : 's'} into ${dbPath()}\n`);
 
   let quakes = 0;
-  if (!process.argv.includes('--no-quakes')) {
+  if (!ONLY_SOCIAL && !process.argv.includes('--no-quakes')) {
     console.log('Earthquakes (USGS, magnitude 5.5+):');
     quakes = await backfillEarthquakes();
   }
 
   let prices: { ok: string[]; failed: string[] } | null = null;
-  if (!process.argv.includes('--no-prices')) {
+  if (!ONLY_SOCIAL && !process.argv.includes('--no-prices')) {
     console.log('\nDaily prices (Yahoo Finance; crypto from Coinbase):');
     prices = await backfillPrices();
   }
 
   let news: { ok: string[]; failed: string[] } | null = null;
-  if (!process.argv.includes('--no-news')) {
+  if (!ONLY_SOCIAL && !process.argv.includes('--no-news')) {
     console.log('\nNews coverage by topic (GDELT; about six seconds per topic):');
     news = await backfillNews();
   }
 
-  const streams = process.argv.includes('--no-streams') ? null : await backfillStreams();
+  let social: SocialBackfillResult | null = null;
+  if (SOCIAL) {
+    console.log(`\nSocial sentiment by topic (${SOCIAL_PROVIDER}, last ${SOCIAL_DAYS} days):`);
+    try {
+      social = await backfillSocial(SOCIAL_PROVIDER, SOCIAL_DAYS);
+    } catch (error) {
+      console.log(`  FAILED (${error instanceof Error ? error.message : error})`);
+    }
+  }
+
+  const streams = ONLY_SOCIAL || process.argv.includes('--no-streams') ? null : await backfillStreams();
 
   let odds: Awaited<ReturnType<typeof refreshOdds>> | null = null;
-  if (!process.argv.includes('--no-odds')) {
+  if (!ONLY_SOCIAL && !process.argv.includes('--no-odds')) {
     console.log(`\nPrediction-market odds (Polymarket and Kalshi; topics: ${ODDS_TOPICS.map((topic) => topic.label).join(', ')}):`);
     try {
       odds = await refreshOdds(Math.round(YEARS * 365.25), (line) => console.log(line));
@@ -343,6 +363,11 @@ async function main() {
     if (streams.skipped.length > 0) console.log(`  Streams skipped for want of a key: ${streams.skipped.join(', ')}`);
   }
   if (odds) console.log(`  Prediction markets tracked: ${odds.tracked} (${odds.added} new), history loaded for ${odds.updated.length}.`);
+  if (social) {
+    console.log(`  ${social.provider}: ${social.ok.length} topics loaded, tone on ${social.daysWithTone} topic-days, volume on ${social.daysWithVolume}.`);
+    if (social.daysCapped > 0) console.log(`  ${social.daysCapped} topic-days hit the sample cap with no total from the network, so no volume was stored for them.`);
+    if (social.failed.length > 0) console.log(`  No social data for: ${social.failed.map((row) => row.topic).join(', ')}`);
+  }
   console.log('\nOpen /research in Lagoon to run a study.');
   closeDb();
 }

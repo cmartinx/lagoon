@@ -138,8 +138,10 @@ export function CorrelationsTab() {
       <section className="research-controls">
         <p className="research-note is-inline">
           Compares every series Lagoon holds with every other: daily price moves, changes in yields and credit spreads,
-          surprises in news coverage, prediction-market odds, and weekly reports such as futures positioning on the day they were published.
-          It looks for things that move together and, more usefully, things that move first.
+          surprises in news coverage, social posting volume and tone, prediction-market odds, and weekly reports such as
+          futures positioning on the day they were published. It looks for things that move together and, more usefully,
+          things that move first. Social days run midnight to midnight UTC, past the market close, so treat a same-day
+          match with social data as unusable.
         </p>
         <label>
           Show

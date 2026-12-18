@@ -14,7 +14,8 @@ export interface DailyPoint {
 // report:    a published figure such as weekly positioning; compared as the change from the previous
 //            report, on the day it was published.
 // odds:      a prediction market's probability, 0 to 1; compared as daily changes, like a rate.
-export type SeriesKind = 'price' | 'rate' | 'attention' | 'report' | 'odds';
+// sentiment: average tone of social posts, -1 to +1; compared as a surprise against its recent average.
+export type SeriesKind = 'price' | 'rate' | 'attention' | 'report' | 'odds' | 'sentiment';
 
 export interface NamedSeries {
   id: string;
@@ -56,7 +57,8 @@ const MIN_OVERLAP = 120;
 
 // Prices become daily log returns; rates and reports become plain changes. Attention becomes a
 // "surprise": today's level against its own recent average, so a topic that is always in the news does
-// not look permanently elevated.
+// not look permanently elevated. Sentiment (a tone from -1 to +1) gets the same treatment
+// without the log: today's tone against its recent average.
 export function transform(series: NamedSeries): Map<string, number> {
   const points = [...series.points].filter((point) => Number.isFinite(point.value)).sort((a, b) => a.day.localeCompare(b.day));
   const out = new Map<string, number>();
@@ -73,7 +75,8 @@ export function transform(series: NamedSeries): Map<string, number> {
     return out;
   }
 
-  const logs = points.map((point) => Math.log(Math.max(point.value, 0) + 1e-9));
+  const logs =
+    series.kind === 'sentiment' ? points.map((point) => point.value) : points.map((point) => Math.log(Math.max(point.value, 0) + 1e-9));
   for (let i = ATTENTION_WINDOW; i < points.length; i += 1) {
     let total = 0;
     for (let j = i - ATTENTION_WINDOW; j < i; j += 1) total += logs[j];

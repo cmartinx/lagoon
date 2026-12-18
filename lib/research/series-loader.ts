@@ -3,10 +3,13 @@ import { listTracked } from '@/lib/prediction/tracked';
 import type { NamedSeries } from '@/lib/research/correlation';
 import { listSeries, loadPrices, loadSeries } from '@/lib/research/queries';
 import { NEWS_TOPICS, topicSeriesName } from '@/lib/research/topics';
+import { PROVIDER_BY_ID } from '@/lib/sentiment/providers';
+import { parseSocialSeriesName, SOCIAL_TOPICS } from '@/lib/sentiment/topics';
 import { STREAMS } from '@/lib/streams/catalog';
 
-// Everything Lagoon holds as a daily series: instrument closes, news coverage by topic, and the public
-// data streams (rates, credit, liquidity, positioning, inventories), and tracked prediction-market odds.
+// Everything Lagoon holds as a daily series: instrument closes, news coverage by topic, the public data
+// streams (rates, credit, liquidity, positioning, inventories), tracked prediction-market odds, and social
+// posting volume and tone by network and topic.
 export function loadAllSeries(): NamedSeries[] {
   const out: NamedSeries[] = [];
 
@@ -34,6 +37,20 @@ export function loadAllSeries(): NamedSeries[] {
     if (!stored.has(market.name)) continue;
     const title = market.title.length > 80 ? `${market.title.slice(0, 79)}…` : market.title;
     out.push({ id: market.name, label: `Odds: ${title} (${venueName[market.venue]})`, kind: 'odds', points: loadSeries(market.name) });
+  }
+
+  const topicLabels = new Map(SOCIAL_TOPICS.map((topic) => [topic.id, topic.label]));
+  for (const name of [...stored].sort()) {
+    const parsed = parseSocialSeriesName(name);
+    if (!parsed) continue;
+    const network = PROVIDER_BY_ID[parsed.providerId]?.label ?? parsed.providerId;
+    const topic = topicLabels.get(parsed.topicId) ?? parsed.topicId;
+    out.push({
+      id: name,
+      label: `${network} ${parsed.measure === 'tone' ? 'tone' : 'volume'}: ${topic}`,
+      kind: parsed.measure === 'tone' ? 'sentiment' : 'attention',
+      points: loadSeries(name),
+    });
   }
 
   return out;
