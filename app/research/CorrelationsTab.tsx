@@ -107,20 +107,21 @@ export function CorrelationsTab() {
   const [running, setRunning] = useState(false);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [focus, setFocus] = useState('');
 
   const run = useCallback(async () => {
     setRunning(true);
     setProfile(null);
     setPicked(null);
     try {
-      const response = await fetch('/api/research/correlations');
+      const response = await fetch(`/api/research/correlations${focus ? `?focus=${focus}` : ''}`);
       setResult((await response.json()) as ScanResponse);
     } catch {
       setResult(null);
     } finally {
       setRunning(false);
     }
-  }, []);
+  }, [focus]);
 
   const pick = useCallback(async (row: CorrelationRow) => {
     setPicked(`${row.a}|${row.b}|${row.lag}`);
@@ -136,9 +137,19 @@ export function CorrelationsTab() {
     <>
       <section className="research-controls">
         <p className="research-note is-inline">
-          Compares every series Lagoon holds with every other: daily price moves, and surprises in news coverage by
-          topic. It looks for things that move together and, more usefully, things that move first.
+          Compares every series Lagoon holds with every other: daily price moves, changes in yields and credit spreads,
+          surprises in news coverage, and weekly reports such as futures positioning on the day they were published.
+          It looks for things that move together and, more usefully, things that move first.
         </p>
+        <label>
+          Show
+          <select value={focus} onChange={(event) => setFocus(event.target.value)}>
+            <option value="">Everything</option>
+            <option value="rate">Involving rates and credit</option>
+            <option value="report">Involving positioning and reports</option>
+            <option value="attention">Involving news coverage</option>
+          </select>
+        </label>
         <button type="button" onClick={run} disabled={running}>
           {running ? 'Scanning…' : 'Scan everything'}
         </button>

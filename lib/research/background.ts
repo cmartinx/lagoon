@@ -1,5 +1,6 @@
 import { getOrchestrator } from '@/lib/orchestrator';
 import { getQuotes } from '@/lib/markets/quotes';
+import { getStreams } from '@/lib/streams/live';
 
 // Keeps the record growing while the server is up, even with no browser tab open.
 // Without this, events are only captured when someone happens to be looking at the dashboard.
@@ -11,7 +12,7 @@ const state = globalThis as typeof globalThis & { __lagoonRecorder?: ReturnType<
 
 async function tick() {
   const orchestrator = getOrchestrator();
-  await Promise.allSettled([...SOURCES.map((sourceId) => orchestrator.ensureFresh(sourceId)), getQuotes()]);
+  await Promise.allSettled([...SOURCES.map((sourceId) => orchestrator.ensureFresh(sourceId)), getQuotes(), getStreams()]);
 }
 
 export function startBackgroundRecorder() {
@@ -20,5 +21,5 @@ export function startBackgroundRecorder() {
   state.__lagoonRecorder = setInterval(() => void tick(), RECORD_EVERY_MS);
   state.__lagoonRecorder.unref?.();
   setTimeout(() => void tick(), 15_000).unref?.();
-  console.log('[LAGOON] recorder: capturing events and prices every 5 minutes (set LAGOON_RECORDER=off to disable)');
+  console.log('[LAGOON] recorder: capturing events, prices and public data streams every 5 minutes (set LAGOON_RECORDER=off to disable)');
 }

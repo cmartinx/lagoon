@@ -1,6 +1,6 @@
 import type { NextRequest } from 'next/server';
 
-import { lagProfile, scanCorrelations } from '@/lib/research/correlation';
+import { lagProfile, scanCorrelations, tradingCalendar, type SeriesKind } from '@/lib/research/correlation';
 import { loadAllSeries } from '@/lib/research/series-loader';
 
 export const runtime = 'nodejs';
@@ -15,10 +15,12 @@ export async function GET(request: NextRequest) {
     const a = series.find((item) => item.id === params.get('a'));
     const b = series.find((item) => item.id === params.get('b'));
     if (a && b) {
-      return Response.json({ a: a.label, b: b.label, profile: lagProfile(a, b) }, { headers: { 'Cache-Control': 'no-store' } });
+      return Response.json({ a: a.label, b: b.label, profile: lagProfile(a, b, 10, tradingCalendar(series)) }, { headers: { 'Cache-Control': 'no-store' } });
     }
 
-    const result = scanCorrelations(series);
+    const focus = params.get('focus');
+    const kinds: SeriesKind[] = ['price', 'rate', 'attention', 'report'];
+    const result = scanCorrelations(series, { focus: kinds.find((kind) => kind === focus) });
     return Response.json(
       { ...result, series: series.map((item) => ({ id: item.id, label: item.label, kind: item.kind, days: item.points.length })) },
       { headers: { 'Cache-Control': 'no-store' } },

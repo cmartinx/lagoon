@@ -65,6 +65,8 @@ Optional live-source keys:
 - `WAQI_API_TOKEN`
 - `KV_REST_API_URL` / `KV_REST_API_TOKEN` (persistent share snapshots; in-memory without them)
 - `YOUTUBE_API_KEY` (live video search; YouTube Data API v3, about 100 searches a day on a default project)
+- `FRED_API_KEY` (optional; rates and credit work without it through FRED's public download. Free at fred.stlouisfed.org)
+- `EIA_API_KEY` (weekly energy inventories; switched off without it. Free at eia.gov/opendata)
 - `NEXT_PUBLIC_SITE_URL`
 - `NEXT_PUBLIC_ENABLE_PWA`
 - `RELAY_SERVER_URL`
@@ -85,6 +87,15 @@ Lagoon keeps a local record of what it sees so that event types can be tested ag
 - **Studies:** open `/research` (RESEARCH in the header). Results are shown two ways: *reaction* (from the close before the event) and *tradable* (from the first close after it was known).
 - **Correlations:** scans every stored series against every other for same-day links and leads of up to five trading days. Results are corrected for the number of tests and kept only if they hold in both halves of the history.
 - **Dislocations:** related instrument pairs whose price ratio has drifted from its one-year norm. These are stretched relationships, not arbitrage.
+- **Public data streams:** the backfill also loads the series in `lib/streams/catalog.ts`, and the running server tops them up every half hour:
+  - *FRED* (no key needed): Treasury yields, the 10-year/2-year curve, real yields and breakevens, SOFR, high-yield and investment-grade credit spreads, the broad dollar, Chicago Fed financial conditions, the Fed's balance sheet, jobless claims and mortgage rates.
+  - *CFTC Commitments of Traders* (no key): large speculators' net position as a share of open interest, for each instrument with a matching futures contract plus the 10-year Treasury note.
+  - *US Treasury Fiscal Data* (no key): the Treasury's daily cash balance.
+  - *Coinbase* (no key): Bitcoin and Ether, as instruments alongside the Yahoo ones. They trade through weekends; research reads them on the shared weekday calendar.
+  - *EIA* (free `EIA_API_KEY`): weekly crude, gasoline, distillate and natural gas stocks. Skipped cleanly without the key.
+
+  Each value is filed under the day it was **published**, not the day it describes (positioning measured on Tuesday is filed under Friday), so a "lead" cannot come from data nobody had yet. Release lags follow the normal schedule and are not corrected for holiday weeks. Revised series (financial conditions, jobless claims) hold today's revised history. `--no-streams`, `--no-prices` and `--no-quakes` skip parts of the backfill.
+- **In the scans:** yields and spreads enter the correlation scan as daily changes and weekly reports as the change between publications. Dislocations pairs yields with yields using their spread in percentage points. The dashboard's Impact panel shows the same streams live (`/api/streams`).
 - **Checks:** `npm run test:research`.
 
 Results are research output, not trading signals. Costs, slippage and position sizing are not modelled.

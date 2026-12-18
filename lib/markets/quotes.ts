@@ -1,8 +1,10 @@
 import { TTLCache } from '@/lib/cache';
 import { INSTRUMENTS, type Instrument } from '@/lib/markets/instruments';
+import { fetchCoinbaseDaily } from '@/lib/streams/sources';
 
 // Server-side quote fetching. Quotes come from Yahoo Finance's public chart endpoint, which is
-// unofficial and delayed: indicative readings for a dashboard, not tradable prices.
+// unofficial and delayed: indicative readings for a dashboard, not tradable prices. Crypto comes from
+// Coinbase's public market-data endpoint instead, since it trades when everything else is shut.
 
 export interface Quote {
   id: string;
@@ -36,13 +38,36 @@ interface YahooChart {
 
 const cache = new TTLCache<QuotePayload>();
 const CACHE_MS = 10 * 60_000;
-export const QUOTE_SOURCE = 'Yahoo Finance (delayed quotes)';
+export const QUOTE_SOURCE = 'Yahoo Finance (delayed quotes); crypto from Coinbase';
 
 function pctChange(from: number | undefined, to: number): number | null {
   return typeof from === 'number' && from !== 0 ? ((to - from) / from) * 100 : null;
 }
 
+async function fetchCoinbaseQuote(instrument: Instrument): Promise<Quote | null> {
+  // The last entry is today's candle, still forming: the latest trade rather than a close.
+  const candles = await fetchCoinbaseDaily(instrument.symbol, 30, true, 8000);
+  const series = candles.map((candle) => candle.value);
+  const price = series[series.length - 1];
+  if (typeof price !== 'number') return null;
+  return {
+    id: instrument.id,
+    symbol: instrument.symbol,
+    name: instrument.name,
+    unit: instrument.unit,
+    group: instrument.group,
+    commodity: instrument.commodity,
+    price,
+    currency: 'USD',
+    // Against the last midnight-UTC close, and seven calendar days back for the week.
+    changePct: pctChange(series[series.length - 2], price),
+    weekChangePct: pctChange(series[series.length - 8], price),
+    series: series.slice(-22),
+  };
+}
+
 async function fetchQuote(instrument: Instrument): Promise<Quote | null> {
+  if (instrument.source === 'coinbase') return fetchCoinbaseQuote(instrument);
   const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(instrument.symbol)}?range=1mo&interval=1d`;
   const response = await fetch(url, {
     signal: AbortSignal.timeout(8000),

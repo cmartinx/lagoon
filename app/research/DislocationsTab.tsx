@@ -44,7 +44,8 @@ export function DislocationsTab() {
       <section className="research-controls">
         <p className="research-note is-inline">
           Finds instruments that normally move together and measures how far their price ratio has drifted from its
-          own one-year norm. A reading beyond 2 means an unusually wide gap.
+          own one-year norm. Yields and credit spreads are paired with each other the same way, using the difference
+          between them. A reading beyond 2 means an unusually wide gap.
         </p>
         <button type="button" onClick={run} disabled={running}>
           {running ? 'Scanning…' : 'Scan pairs'}
@@ -75,7 +76,7 @@ export function DislocationsTab() {
                     <th>Pair</th>
                     <th>Move together</th>
                     <th>Gap now</th>
-                    <th>Ratio now / usual</th>
+                    <th>Ratio or spread now / usual</th>
                     <th>Past gaps this wide</th>
                     <th>Narrowed in 20 days</th>
                     <th>Last 180 days</th>
@@ -93,7 +94,9 @@ export function DislocationsTab() {
                         {row.z.toFixed(1)}
                       </td>
                       <td>
-                        {row.ratio.toFixed(3)} / {row.usualRatio.toFixed(3)}
+                        {row.measure === 'spread'
+                          ? `${row.ratio.toFixed(2)} pp / ${row.usualRatio.toFixed(2)} pp`
+                          : `${row.ratio.toFixed(3)} / ${row.usualRatio.toFixed(3)}`}
                       </td>
                       <td>{row.episodes}</td>
                       <td>{row.narrowedShare === null ? '–' : `${Math.round(row.narrowedShare * 100)}%`}</td>
@@ -106,7 +109,8 @@ export function DislocationsTab() {
               </table>
               <p className="research-note">
                 &quot;Gap now&quot; is in standard deviations of the pair&apos;s own one-year history; positive means the first
-                instrument is rich against the second. &quot;Narrowed in 20 days&quot; counts past occasions the gap first reached
+                instrument is rich against the second. For yields and spreads the gap is the first minus the second, in
+                percentage points (pp). &quot;Narrowed in 20 days&quot; counts past occasions the gap first reached
                 2, and how often it was smaller 20 trading days on. A handful of past episodes proves little.
               </p>
             </div>

@@ -10,7 +10,9 @@ import { runEventStudy, type DailyClose, type StudyEvent } from '@/lib/research/
 import { getDb } from '@/lib/research/db';
 import { featureToEvent, insertEvents, recordSourceResult, upsertDailyPrices } from '@/lib/research/recorder';
 import { loadEvents, loadPrices, loadSummary } from '@/lib/research/queries';
-import { falseDiscoveryAdjust, lagProfile, scanCorrelations, type NamedSeries } from '@/lib/research/correlation';
+import { alignToCalendar, falseDiscoveryAdjust, lagProfile, scanCorrelations, tradingCalendar, transform, type NamedSeries } from '@/lib/research/correlation';
+import { STREAMS, STREAM_BY_ID, knownOn } from '@/lib/streams/catalog';
+import { parseCoinbaseCandles, parseCotRows, parseEia, parseFredCsv, parseTreasuryCash } from '@/lib/streams/sources';
 import { scanDislocations } from '@/lib/research/dislocation';
 
 function rng(seed: number) {
@@ -285,6 +287,182 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   const agreed = buildPair(polymarket[0], { ...ks[0], yesBid: 0.4, yesAsk: 0.42 }, 1);
   assert.ok((agreed.lockedSpread ?? 0) < 0);
   console.log('ok  prediction markets: formats read, same question paired, different thresholds kept apart');
+}
+
+// 12. Public data streams: each source's format is read, and gaps and junk are dropped.
+{
+  const fred = parseFredCsv('observation_date,DGS10\n2026-12-14,4.21\n2026-12-15,.\n2026-12-16,\n2026-12-17,4.25\n');
+  assert.deepEqual(fred, [{ day: '2026-12-14', value: 4.21 }, { day: '2026-12-17', value: 4.25 }]);
+
+  const cot = parseCotRows([
+    { cftc_contract_market_code: '067651', report_date_as_yyyy_mm_dd: '2026-12-15T00:00:00.000', open_interest_all: '2000000', noncomm_positions_long_all: '400000', noncomm_positions_short_all: '100000' },
+    { cftc_contract_market_code: '067651', report_date_as_yyyy_mm_dd: '2026-12-08T00:00:00.000', open_interest_all: '2000000', noncomm_positions_long_all: '100000', noncomm_positions_short_all: '300000' },
+    { cftc_contract_market_code: '067651', report_date_as_yyyy_mm_dd: '2026-12-01T00:00:00.000', open_interest_all: '0', noncomm_positions_long_all: '1', noncomm_positions_short_all: '1' },
+  ]);
+  assert.equal(cot.length, 2, 'a week with no open interest is dropped');
+  assert.equal(cot[0].day, '2026-12-08', 'oldest first');
+  assert.equal(cot[0].netPct, -10);
+  assert.equal(cot[1].netPct, 15);
+
+  // Both layouts of the Daily Treasury Statement.
+  const cash = parseTreasuryCash([
+    { record_date: '2021-06-01', account_type: 'Federal Reserve Account', open_today_bal: '700000', close_today_bal: '690000' },
+    { record_date: '2026-12-16', account_type: 'Treasury General Account (TGA) Opening Balance', open_today_bal: '800000', close_today_bal: 'null' },
+    { record_date: '2026-12-16', account_type: 'Treasury General Account (TGA) Closing Balance', open_today_bal: '812345', close_today_bal: 'null' },
+  ]);
+  assert.deepEqual(cash, [{ day: '2021-06-01', value: 690000 }, { day: '2026-12-16', value: 812345 }]);
+
+  const candles = parseCoinbaseCandles([[1797465600, 1, 2, 1.5, 1.8, 10], [1797379200, 1, 2, 1.5, 1.6, 10], ['bad']]);
+  assert.deepEqual(candles.map((row) => row.value), [1.6, 1.8], 'oldest first');
+  assert.equal(candles[1].day, new Date(1797465600_000).toISOString().slice(0, 10));
+
+  assert.deepEqual(parseEia({ response: { data: [{ period: '2026-12-11', value: '421000' }, { period: '2026-12-04', value: null }] } }), [{ day: '2026-12-11', value: 421000 }]);
+  assert.deepEqual(parseEia({ error: 'bad key' }), []);
+  console.log('ok  public data streams: FRED, CFTC, Treasury, Coinbase and EIA formats read');
+}
+
+// 13. Streams are filed under the day they were published, not the day they describe.
+{
+  const cot = STREAMS.find((stream) => stream.source === 'cftc')!;
+  assert.equal(knownOn(cot, '2026-12-15'), '2026-12-18', 'Tuesday positions are known on Friday');
+  assert.equal(knownOn(STREAM_BY_ID['treasury:tga'], '2026-12-18'), '2026-12-22', 'a Friday statement skips the weekend');
+  assert.equal(knownOn(STREAM_BY_ID['fred:DGS10'], '2026-12-17'), '2026-12-17', 'a market yield is known the day it trades');
+  assert.equal(new Set(STREAMS.map((stream) => stream.id)).size, STREAMS.length, 'stream ids are unique');
+  console.log('ok  streams are dated by publication');
+}
+
+// 14. Rates, weekly reports and weekend markets in the correlation scan.
+{
+  const base = randomWalk(900, 41);
+  const random = rng(123);
+
+  // A yield that wanders through zero: log returns would be undefined, plain changes are not.
+  let level = 0;
+  const walk = base.map((row) => {
+    level += (random() + random() - 1) * 0.06;
+    return { day: row.day, value: level };
+  });
+  const middle = walk.reduce((total, point) => total + point.value, 0) / walk.length;
+  const yieldPoints = walk.map((point) => ({ day: point.day, value: point.value - middle }));
+  assert.ok(yieldPoints.some((point) => point.value < 0), 'test yield goes negative');
+  const changes = transform({ id: 'y', label: 'Yield', kind: 'rate', points: yieldPoints });
+  assert.equal(changes.size, yieldPoints.length - 1);
+
+  // A price that follows the yield's change one day later.
+  let price = 100;
+  const follower = base.map((row, index) => {
+    const push = index >= 2 ? (yieldPoints[index - 1].value - yieldPoints[index - 2].value) * 0.08 : 0;
+    price *= Math.exp(push + (random() - 0.5) * 0.012);
+    return { day: row.day, value: price };
+  });
+
+  // A weekly report, published on Fridays, whose change is followed by a price the next trading day.
+  const fridays = base.filter((row) => new Date(`${row.day}T00:00:00Z`).getUTCDay() === 5).map((row) => row.day);
+  let net = 5;
+  const report = fridays.map((day) => {
+    net += (random() + random() - 1) * 6;
+    return { day, value: net };
+  });
+  const reportChange = new Map(report.slice(1).map((point, index) => [point.day, point.value - report[index].value]));
+  const dayIndex = new Map(base.map((row, index) => [row.day, index]));
+  const mondayPush = new Map<number, number>();
+  for (const [day, change] of reportChange) mondayPush.set(dayIndex.get(day)! + 1, change * 0.004);
+  let second = 50;
+  const reportFollower = base.map((row, index) => {
+    second *= Math.exp((mondayPush.get(index) ?? 0) + (random() - 0.5) * 0.01);
+    return { day: row.day, value: second };
+  });
+
+  // The same walk as noise0, but with a quote every calendar day, as crypto has.
+  const weekday = randomWalk(900, 600);
+  const everyDay: Array<{ day: string; value: number }> = [];
+  for (let i = 0; i < weekday.length; i += 1) {
+    everyDay.push({ day: weekday[i].day, value: weekday[i].close });
+    if (i + 1 < weekday.length) {
+      const next = new Date(`${weekday[i].day}T00:00:00Z`);
+      for (next.setUTCDate(next.getUTCDate() + 1); next.toISOString().slice(0, 10) < weekday[i + 1].day; next.setUTCDate(next.getUTCDate() + 1)) {
+        everyDay.push({ day: next.toISOString().slice(0, 10), value: weekday[i].close * 1.5 });
+      }
+    }
+  }
+
+  const series: NamedSeries[] = [
+    { id: 'yield', label: 'Yield', kind: 'rate', points: yieldPoints },
+    { id: 'follower', label: 'Follower', kind: 'price', points: follower },
+    { id: 'report', label: 'Weekly report', kind: 'report', points: report },
+    { id: 'report-follower', label: 'Report follower', kind: 'price', points: reportFollower },
+    { id: 'always-open', label: 'Always open', kind: 'price', continuous: true, points: everyDay },
+    ...Array.from({ length: 3 }, (_, index) => ({
+      id: `noise${index}`,
+      label: `Noise ${index}`,
+      kind: 'price' as const,
+      points: randomWalk(900, 600 + index).map((row) => ({ day: row.day, value: row.close })),
+    })),
+  ];
+
+  const calendar = tradingCalendar(series);
+  assert.equal(calendar.length, 900, 'weekend quotes do not widen the trading calendar');
+  const aligned = transform(alignToCalendar(series[4], calendar));
+  const plain = transform(series[5]);
+  assert.equal(aligned.size, plain.size);
+  for (const [day, value] of plain) assert.ok(Math.abs((aligned.get(day) ?? 9) - value) < 1e-12, 'weekend quotes are skipped, so Monday spans Friday to Monday');
+
+  const result = scanCorrelations(series);
+  const yieldLead = result.leads.find((row) => row.a === 'yield' && row.b === 'follower');
+  assert.ok(yieldLead && yieldLead.lag === 1 && yieldLead.r > 0.15, 'yield change leads the price by a day');
+  const reportLead = result.leads.find((row) => row.a === 'report' && row.b === 'report-follower');
+  assert.ok(reportLead && reportLead.lag === 1 && reportLead.r > 0.3, `report change leads by a day, got ${reportLead?.r}`);
+  assert.ok(result.leads.every((row) => row.bKind === 'price' || row.bKind === 'rate'), 'only tradable things are led');
+  assert.ok(!result.leads.some((row) => row.b === 'report'), 'nothing is said to predict a report');
+  const twin = result.sameDay.find((row) => [row.a, row.b].includes('always-open') && [row.a, row.b].includes('noise0'));
+  assert.ok(twin && twin.r > 0.999, 'the always-open copy matches its weekday twin');
+  assert.equal(result.leads.length, 2, `no other leads invented: ${result.leads.map((row) => `${row.a}>${row.b}@${row.lag}`).join(' ')}`);
+
+  const focused = scanCorrelations(series, { focus: 'report' });
+  assert.equal(focused.tested, result.tested, 'a focus does not shrink the correction');
+  assert.ok(focused.leads.length === 1 && focused.leads[0].a === 'report');
+
+  // A report published on a market holiday rolls to the next trading day rather than vanishing.
+  const holiday = alignToCalendar({ id: 'h', label: 'h', kind: 'report', points: [{ day: '2020-01-04', value: 1 }] }, calendar);
+  assert.deepEqual(holiday.points, [{ day: '2020-01-06', value: 1 }]);
+
+  // A curve spread is not compared with its own legs.
+  const curve = scanCorrelations([
+    { id: 'ten', label: '10y', kind: 'rate', points: yieldPoints },
+    { id: 'curve', label: 'Curve', kind: 'rate', derived: true, points: yieldPoints.map((point) => ({ day: point.day, value: point.value - 0.3 })) },
+  ]);
+  assert.equal(curve.tested, 0);
+  console.log(`ok  rates, weekly reports and weekend markets: planted leads found (r=${yieldLead.r.toFixed(2)}, ${reportLead.r.toFixed(2)}), nothing else invented`);
+}
+
+// 15. Dislocations between yields use the spread, and never pair a yield with a price.
+{
+  const base = randomWalk(700, 77);
+  const random = rng(9);
+  let short = -0.2;
+  let wobble = 0;
+  const two: Array<{ day: string; value: number }> = [];
+  const ten: Array<{ day: string; value: number }> = [];
+  base.forEach((row, index) => {
+    short += (random() + random() - 1) * 0.05;
+    wobble = wobble * 0.9 + (random() - 0.5) * 0.02;
+    // The long yield sits 1.2 points above, then jumps half a point further in the final week.
+    const push = index > base.length - 6 ? 0.5 : 0;
+    two.push({ day: row.day, value: short });
+    ten.push({ day: row.day, value: short + 1.2 + wobble + push });
+  });
+  const result = scanDislocations([
+    { id: 'ten', label: '10y', kind: 'rate', points: ten },
+    { id: 'two', label: '2y', kind: 'rate', points: two },
+    { id: 'px', label: 'Price', kind: 'price', points: base.map((row) => ({ day: row.day, value: row.close })) },
+  ]);
+  assert.equal(result.pairsTested, 1, 'a yield is never paired with a price');
+  assert.equal(result.results.length, 1);
+  const row = result.results[0];
+  assert.equal(row.measure, 'spread');
+  assert.ok(row.z > 2, `stretched: z=${row.z}`);
+  assert.ok(Math.abs(row.usualRatio - 1.2) < 0.05 && row.ratio > 1.6, `spread ${row.ratio} against usual ${row.usualRatio}`);
+  console.log(`ok  yield pair measured as a spread: ${row.ratio.toFixed(2)} pp against a usual ${row.usualRatio.toFixed(2)} pp`);
 }
 
 console.log('\nall research checks passed');

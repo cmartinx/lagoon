@@ -75,6 +75,7 @@ export interface StoreSummary {
   symbols: Array<{ symbol: string; days: number; from: string; to: string }>;
   ticks: number;
   newsTopics: number;
+  series: Array<{ name: string; days: number; from: string; to: string }>;
 }
 
 export function loadSummary(): StoreSummary {
@@ -95,6 +96,7 @@ export function loadSummary(): StoreSummary {
       .all() as StoreSummary['symbols'],
     ticks: (db.prepare('SELECT COUNT(*) AS count FROM price_ticks').get() as { count: number }).count,
     newsTopics: (db.prepare("SELECT COUNT(DISTINCT name) AS count FROM series WHERE name LIKE 'news:%'").get() as { count: number }).count,
+    series: listSeries(),
   };
 }
 

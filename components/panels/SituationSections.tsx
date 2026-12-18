@@ -4,9 +4,11 @@ import { useState } from 'react';
 
 import { Sparkline } from '@/components/ui/Sparkline';
 import { formatPct, formatPrice } from '@/hooks/useMarketQuotes';
+import { formatReading, formatReadingChange } from '@/hooks/useStreams';
 import type { LiveVideo } from '@/app/api/live-video/route';
 import type { Quote } from '@/lib/markets/quotes';
 import type { Headline } from '@/lib/news/related';
+import type { PositioningReading, StreamReading } from '@/lib/streams/live';
 import { useLiveVideo } from '@/lib/ui/live-video';
 
 // Building blocks shared by the detail card, the trade panel and the impact panel.
@@ -33,6 +35,71 @@ export function QuoteRows({ quotes }: { quotes: Quote[] }) {
           <span className={`quote-change ${toneClass(quote.changePct)}`}>
             {formatPct(quote.changePct)}
             <small className={toneClass(quote.weekChangePct)}>{formatPct(quote.weekChangePct)} wk</small>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+// A rise in a yield or a spread is not good or bad in itself, so these rows stay neutral in colour.
+const NEUTRAL_LINE = 'rgba(228, 228, 231, 0.55)';
+
+function shortDay(day: string): string {
+  const date = new Date(`${day}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) ? day : date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+export function StreamRows({ readings }: { readings: StreamReading[] }) {
+  if (readings.length === 0) return null;
+  return (
+    <ul className="quote-rows">
+      {readings.map((reading) => (
+        <li key={reading.id} title={reading.caveat}>
+          <span className="quote-name">
+            {reading.label}
+            <small>
+              {reading.cadence === 'weekly' ? 'weekly · ' : ''}as of {shortDay(reading.asOf)}
+            </small>
+          </span>
+          <Sparkline series={reading.series} color={NEUTRAL_LINE} />
+          <span className="quote-price">{formatReading(reading)}</span>
+          <span className="quote-change is-flat">
+            {formatReadingChange(reading.unit, reading.change)}
+            <small>{formatReadingChange(reading.unit, reading.monthChange)} mo</small>
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function ordinal(value: number): string {
+  const tens = value % 100;
+  if (tens >= 11 && tens <= 13) return `${value}th`;
+  return `${value}${['th', 'st', 'nd', 'rd'][value % 10] ?? 'th'}`;
+}
+
+export function PositioningRows({ rows }: { rows: PositioningReading[] }) {
+  if (rows.length === 0) return null;
+  return (
+    <ul className="quote-rows">
+      {rows.map((row) => (
+        <li key={row.id} title={`Positions measured ${row.asOf}, published ${row.released}`}>
+          <span className="quote-name">
+            {row.label}
+            <small>
+              {row.netPct >= 0 ? 'net long' : 'net short'} · {shortDay(row.asOf)}
+            </small>
+          </span>
+          <Sparkline series={row.series} color={NEUTRAL_LINE} />
+          <span className="quote-price">
+            {row.netPct >= 0 ? '+' : '−'}
+            {Math.abs(row.netPct).toFixed(1)}%
+          </span>
+          <span className="quote-change is-flat">
+            {row.change === null ? '–' : `${row.change >= 0 ? '+' : '−'}${Math.abs(row.change).toFixed(1)} pp`}
+            <small>{row.percentile === null ? '–' : `${ordinal(row.percentile)} pct`}</small>
           </span>
         </li>
       ))}

@@ -10,6 +10,7 @@ import { CHOKEPOINTS } from '@/lib/data/trade-routes';
 import { GROUP_LABELS, INSTRUMENTS } from '@/lib/markets/instruments';
 import type { HorizonResult, StudyResult } from '@/lib/research/event-study';
 import type { StoreSummary } from '@/lib/research/queries';
+import { SOURCE_LABELS, STREAMS, type StreamSource } from '@/lib/streams/catalog';
 
 type StudyResponse = StudyResult & {
   instrument: { id: string; name: string; symbol: string };
@@ -32,6 +33,65 @@ const LAYER_LABELS: Record<string, string> = {
   'chokepoint-disrupted': 'Chokepoint moved to disrupted',
   'chokepoint-calm': 'Chokepoint returned to calm',
 };
+
+type Summary = StoreSummary & { keys?: { fred: boolean; eia: boolean } };
+
+const STREAM_SOURCES: StreamSource[] = ['fred', 'cftc', 'treasury', 'eia'];
+
+// What each public source has put in the store, and what is switched off for want of a key.
+function StreamCoverage({ summary }: { summary: Summary }) {
+  const stored = new Map((summary.series ?? []).map((row) => [row.name, row]));
+  return (
+    <div className="research-card">
+      <h3>Public data streams</h3>
+      <p className="research-note">
+        Rates, credit, liquidity, positioning and inventories, each filed under the day it was published rather than the
+        day it describes. They feed the correlation and dislocation scans.
+      </p>
+      <table className="research-table is-compact">
+        <thead>
+          <tr>
+            <th>Source</th>
+            <th>Series held</th>
+            <th>Readings</th>
+            <th>Span</th>
+            <th className="is-left">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {STREAM_SOURCES.map((source) => {
+            const all = STREAMS.filter((stream) => stream.source === source);
+            const held = all.flatMap((stream) => stored.get(stream.id) ?? []);
+            const readings = held.reduce((total, row) => total + row.days, 0);
+            const from = held.map((row) => row.from).sort()[0];
+            const to = held.map((row) => row.to).sort().pop();
+            const status =
+              source === 'eia' && !summary.keys?.eia
+                ? 'Off: needs a free EIA_API_KEY'
+                : held.length === 0
+                  ? 'Nothing loaded yet: run the backfill'
+                  : source === 'fred'
+                    ? summary.keys?.fred
+                      ? 'Official API (key set)'
+                      : 'Public download (no key set)'
+                    : 'No key needed';
+            return (
+              <tr key={source}>
+                <td>{SOURCE_LABELS[source]}</td>
+                <td>
+                  {held.length} of {all.length}
+                </td>
+                <td>{readings.toLocaleString()}</td>
+                <td>{from && to ? `${from} → ${to}` : '–'}</td>
+                <td className="is-text">{status}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
 
 function pct(value: number, digits = 2): string {
   const text = (value * 100).toFixed(digits);
@@ -132,7 +192,7 @@ function PathChart({ path }: { path: StudyResult['path'] }) {
 }
 
 export default function ResearchPage() {
-  const [summary, setSummary] = useState<StoreSummary | null>(null);
+  const [summary, setSummary] = useState<Summary | null>(null);
   const [summaryError, setSummaryError] = useState(false);
   const [layer, setLayer] = useState('earthquakes');
   const [instrument, setInstrument] = useState('spx');
@@ -147,7 +207,7 @@ export default function ResearchPage() {
   useEffect(() => {
     fetch('/api/research/summary')
       .then((response) => (response.ok ? response.json() : Promise.reject(new Error('failed'))))
-      .then((payload: StoreSummary) => setSummary(payload))
+      .then((payload: Summary) => setSummary(payload))
       .catch(() => setSummaryError(true));
   }, []);
 
@@ -235,6 +295,8 @@ export default function ResearchPage() {
           ) : null}
         </div>
 
+        {summary ? <StreamCoverage summary={summary} /> : null}
+
         {isEmpty ? (
           <div className="research-card is-callout">
             <h3>Load some history first</h3>
@@ -243,7 +305,8 @@ export default function ResearchPage() {
             </p>
             <pre>npm run backfill</pre>
             <p className="research-note">
-              That loads five years of magnitude 5.5+ earthquakes, daily prices and news coverage by topic. Everything
+              That loads five years of magnitude 5.5+ earthquakes, daily prices, news coverage by topic, and the public
+              data streams: rates and credit from FRED, futures positioning from the CFTC and Treasury cash. Everything
               Lagoon sees while it is running is recorded on top of that automatically.
             </p>
           </div>
