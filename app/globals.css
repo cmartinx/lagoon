@@ -599,137 +599,6 @@ html.nvg .nvg-grain {
   animation: sweep-scan 45s linear infinite;
 }
 
-.light-pillar {
-  position: relative;
-  width: 6px;
-  height: 0;
-  pointer-events: none;
-  --pillar-color: #6ee7b7;
-}
-
-.light-pillar::before {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 4px;
-  background: linear-gradient(
-    to top,
-    var(--pillar-color),
-    color-mix(in srgb, var(--pillar-color) 60%, transparent),
-    color-mix(in srgb, var(--pillar-color) 20%, transparent),
-    transparent
-  );
-  border-radius: 2px 2px 0 0;
-  animation:
-    pillar-breathe 3s ease-in-out infinite,
-    pillar-sway 4s ease-in-out infinite;
-}
-
-.light-pillar::after {
-  content: '';
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 16px;
-  background: linear-gradient(
-    to top,
-    color-mix(in srgb, var(--pillar-color) 30%, transparent),
-    color-mix(in srgb, var(--pillar-color) 10%, transparent),
-    transparent
-  );
-  border-radius: 4px 4px 0 0;
-  filter: blur(4px);
-  animation: pillar-breathe 3s ease-in-out infinite;
-  animation-delay: -1.5s;
-}
-
-.pillar-base {
-  position: absolute;
-  bottom: -2px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: 20px;
-  height: 6px;
-  background: radial-gradient(ellipse at center, var(--pillar-color), transparent 72%);
-  border-radius: 50%;
-  opacity: 0.6;
-}
-
-.pillar-critical::before {
-  height: 200px;
-  width: 5px;
-}
-
-.pillar-critical::after {
-  height: 200px;
-  width: 20px;
-}
-
-.pillar-high::before {
-  height: 140px;
-  width: 4px;
-}
-
-.pillar-high::after {
-  height: 140px;
-  width: 16px;
-}
-
-.pillar-medium::before {
-  height: 80px;
-  width: 3px;
-}
-
-.pillar-medium::after {
-  height: 80px;
-  width: 12px;
-}
-
-.threat-radius-stack {
-  position: absolute;
-  left: 50%;
-  bottom: 0;
-}
-
-.threat-radius {
-  position: absolute;
-  border-radius: 999px;
-  border: 1px solid rgba(239, 68, 68, 0.5);
-  pointer-events: none;
-  animation: threat-expand 4s ease-out infinite;
-}
-
-.fire-particle-container {
-  position: absolute;
-  width: 20px;
-  height: 40px;
-  left: 50%;
-  bottom: 0;
-  transform: translateX(-50%);
-  pointer-events: none;
-  overflow: visible;
-}
-
-.fire-particle {
-  position: absolute;
-  bottom: 0;
-  width: 2px;
-  height: 2px;
-  border-radius: 50%;
-  background: #f97316;
-  animation: ember-rise 2s ease-out infinite;
-}
-
-.light-pillar.reduced-motion::before,
-.light-pillar.reduced-motion::after,
-.light-pillar.reduced-motion .threat-radius,
-.light-pillar.reduced-motion .fire-particle {
-  animation: none !important;
-}
-
 .threat-pips-container {
   position: absolute;
   inset: 0;
@@ -1176,20 +1045,46 @@ html.nvg .nvg-grain {
   margin-right: 0;
 }
 
+/* Globe legend glyphs mirror the markers: green points for cameras, severity columns for events. */
 .legend-dot.camera {
   background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
 }
 
-.legend-dot.earthquake {
-  background: #f59e0b;
-}
-
+.legend-dot.earthquake,
 .legend-dot.conflict {
-  background: #ef4444;
+  width: 3px;
+  height: 11px;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: linear-gradient(0deg, #f06a2f, rgba(240, 106, 47, 0.1));
 }
 
 .legend-dot.fire {
-  background: #ff6b35;
+  width: 5px;
+  height: 5px;
+  margin-left: 1px;
+  background: #f2a93b;
+  box-shadow: 0 0 5px rgba(242, 169, 59, 0.7);
+}
+
+.globe-severity-key {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(228, 228, 231, 0.45);
+}
+
+.globe-severity-key i {
+  display: block;
+  height: 3px;
+  min-width: 90px;
+  border-radius: 2px;
 }
 
 .globe-tooltip {
@@ -1562,10 +1457,7 @@ html.nvg .nvg-grain {
     animation: none !important;
   }
 
-  .scanner-sweep,
-  .light-pillar,
-  .threat-radius-stack,
-  .fire-particle-container {
+  .scanner-sweep {
     display: none !important;
   }
 }
@@ -2355,60 +2247,6 @@ html.nvg .nvg-grain {
   }
 }
 
-@keyframes pillar-breathe {
-  0%,
-  100% {
-    opacity: 0.48;
-  }
-  50% {
-    opacity: 0.78;
-  }
-}
-
-@keyframes pillar-sway {
-  0%,
-  100% {
-    transform: translateX(-50%) skewX(0deg);
-  }
-  25% {
-    transform: translateX(-50%) skewX(0.5deg);
-  }
-  75% {
-    transform: translateX(-50%) skewX(-0.5deg);
-  }
-}
-
-@keyframes threat-expand {
-  0% {
-    width: 20px;
-    height: 20px;
-    margin-top: -10px;
-    margin-left: -10px;
-    opacity: 0.5;
-  }
-  100% {
-    width: 120px;
-    height: 120px;
-    margin-top: -60px;
-    margin-left: -60px;
-    opacity: 0;
-  }
-}
-
-@keyframes ember-rise {
-  0% {
-    transform: translateY(0) translateX(0);
-    opacity: 0.8;
-  }
-  50% {
-    opacity: 0.4;
-  }
-  100% {
-    transform: translateY(-40px) translateX(var(--drift));
-    opacity: 0;
-  }
-}
-
 @keyframes sweep-scan {
   0% {
     transform: translateX(0);
@@ -2574,270 +2412,188 @@ html.nvg .nvg-grain {
   }
 }
 
-/* ── Surface hand-off: globe ⇄ dashboard ───────────────────────────────── */
+/* ── One globe, two modes ──────────────────────────────────────────────
+   The landing page and the dashboard are the same Mapbox globe. Landing ("cinematic") is that globe
+   with the tactical chrome put away. Entering the dashboard never moves the camera: a scan line runs
+   down the screen and the HUD locks on in its wake, while the satellite tint gives way to the
+   tactical basemap. Going back runs it in reverse. */
 
-.surface.is-entering,
-.surface.is-leaving {
-  will-change: opacity, transform, clip-path, filter;
+.lagoon-shell .map-column > :not(.map-stage),
+.lagoon-shell .map-stage > :not(.map-root),
+.lagoon-shell .map-root > :not(.map-container) {
+  transition:
+    opacity 0.35s ease,
+    translate 0.35s ease;
 }
 
-.surface.is-active {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.surface.is-hidden {
+.lagoon-shell.is-cinematic .map-column > :not(.map-stage),
+.lagoon-shell.is-cinematic .map-stage > :not(.map-root),
+.lagoon-shell.is-cinematic .map-root > :not(.map-container) {
   opacity: 0;
   pointer-events: none;
-  visibility: hidden;
 }
 
-.surface.is-entering,
-.surface.is-leaving {
+.lagoon-shell.is-cinematic .map-column > header {
+  translate: 0 -100%;
+}
+
+.lagoon-shell .map-stage {
+  transition: padding-top 0.35s ease;
+}
+
+.lagoon-shell.is-cinematic .map-stage {
+  padding-top: 0;
+}
+
+/* Hide Mapbox's own corner controls on the landing globe; attribution stays. */
+.lagoon-shell.is-cinematic .mapboxgl-ctrl-top-right,
+.lagoon-shell.is-cinematic .mapboxgl-ctrl-bottom-right .mapboxgl-ctrl-group {
+  opacity: 0;
   pointer-events: none;
 }
 
-/* Globe: push through the planet and dissolve. */
-.surface-globe.is-leaving {
-  animation: surfaceGlobeDive 1.05s cubic-bezier(0.6, 0, 0.3, 1) forwards;
+/* Uses the separate translate property, so it never overrides an element's own centring transform. */
+/* Wrap on: each band of the HUD locks on as the scan line passes it. */
+.lagoon-shell.is-wrapping .map-column > header {
+  animation: hudLock 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) 0.06s both;
 }
 
-.surface-globe.is-entering {
-  animation: surfaceGlobeRise 1.05s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+.lagoon-shell.is-wrapping .map-root > :not(.map-container) {
+  animation: hudLock 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) 0.34s both;
 }
 
-/* Dashboard: open through an iris from the centre of the screen. */
-.surface-map.is-entering {
-  animation: surfaceIrisOpen 1.05s cubic-bezier(0.65, 0, 0.2, 1) both;
+.lagoon-shell.is-wrapping .map-stage > :not(.map-root) {
+  animation: hudLock 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) 0.5s both;
 }
 
-.surface-map.is-leaving {
-  animation: surfaceIrisClose 0.9s cubic-bezier(0.6, 0, 0.4, 1) forwards;
+.lagoon-shell.is-wrapping .map-column > :not(.map-stage):not(header) {
+  animation: hudLock 0.42s cubic-bezier(0.2, 0.7, 0.2, 1) 0.78s both;
 }
 
-@keyframes surfaceGlobeDive {
-  0% {
-    opacity: 1;
-    transform: scale(1);
-    filter: blur(0) brightness(1);
-  }
-  55% {
-    opacity: 1;
-    filter: blur(2px) brightness(1.35);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(2.6);
-    filter: blur(14px) brightness(1.8);
-  }
-}
-
-@keyframes surfaceGlobeRise {
+@keyframes hudLock {
   0% {
     opacity: 0;
-    transform: scale(2.2);
-    filter: blur(12px);
+    translate: 0 -6px;
+    filter: brightness(2.6);
+  }
+  45% {
+    opacity: 1;
+  }
+  60% {
+    opacity: 0.45;
   }
   100% {
     opacity: 1;
-    transform: scale(1);
-    filter: blur(0);
+    translate: none;
+    filter: none;
   }
 }
 
-@keyframes surfaceIrisOpen {
-  0% {
-    opacity: 0;
-    clip-path: circle(0% at 50% 50%);
-    transform: scale(1.08);
+.hud-scan {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+/* A hairline with a soft wake above it, travelling the height of the screen. */
+.hud-scan::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 22vh;
+  top: -22vh;
+  background: linear-gradient(180deg, rgba(52, 211, 153, 0) 0%, rgba(52, 211, 153, 0.07) 85%, rgba(110, 231, 183, 0.9) 100%);
+  box-shadow: 0 1px 18px rgba(52, 211, 153, 0.55);
+}
+
+.hud-scan.is-opening::before {
+  animation: hudScanDown 1s cubic-bezier(0.55, 0, 0.35, 1) both;
+}
+
+.hud-scan.is-closing::before {
+  transform: scaleY(-1);
+  animation: hudScanUp 0.8s cubic-bezier(0.55, 0, 0.35, 1) both;
+}
+
+@keyframes hudScanDown {
+  from {
+    top: -22vh;
   }
-  30% {
-    opacity: 1;
-    clip-path: circle(6% at 50% 50%);
-  }
-  100% {
-    opacity: 1;
-    clip-path: circle(80% at 50% 50%);
-    transform: scale(1);
+  to {
+    top: 100vh;
   }
 }
 
-@keyframes surfaceIrisClose {
-  0% {
-    opacity: 1;
-    clip-path: circle(80% at 50% 50%);
+@keyframes hudScanUp {
+  from {
+    top: 100vh;
   }
-  100% {
-    opacity: 0;
-    clip-path: circle(0% at 50% 50%);
+  to {
+    top: -22vh;
   }
 }
 
-/* The sweep: two rings that ride the iris edge, plus a status line. */
-.surface-sweep {
+/* Until Mapbox has drawn the basemap, show nothing rather than a blank grey sphere. */
+.lagoon-shell .map-container {
+  transition: opacity 0.8s ease;
+}
+
+.lagoon-shell:not(.is-map-ready) .map-container {
+  opacity: 0;
+}
+
+.landing-loading {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  translate: -50% -50%;
+  font-family: var(--font-data), monospace;
+  font-size: 11px;
+  letter-spacing: 0.34em;
+  text-transform: uppercase;
+  color: rgba(167, 243, 208, 0.7);
+  animation: landingPulse 1.6s ease-in-out infinite;
+}
+
+@keyframes landingPulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* Landing overlay sits above the same map. */
+.landing-overlay {
   position: absolute;
   inset: 0;
   z-index: 30;
   pointer-events: none;
-  display: grid;
-  place-items: center;
-  overflow: hidden;
+  transition:
+    opacity 0.3s ease,
+    transform 0.45s ease;
 }
 
-.surface-sweep-ring {
-  position: absolute;
-  width: 160vmax;
-  height: 160vmax;
-  border-radius: 50%;
-  border: 1.5px solid rgba(110, 231, 183, 0.9);
-  box-shadow:
-    0 0 28px rgba(52, 211, 153, 0.55),
-    inset 0 0 28px rgba(52, 211, 153, 0.35);
-  transform: scale(0);
+.landing-overlay.is-leaving {
   opacity: 0;
+  transform: scale(1.02);
 }
 
-.surface-sweep.is-opening .surface-sweep-ring {
-  animation: surfaceRingOut 1.05s cubic-bezier(0.65, 0, 0.2, 1) both;
-}
-
-.surface-sweep.is-opening .surface-sweep-ring.is-second {
-  animation-delay: 0.14s;
-  border-color: rgba(110, 231, 183, 0.4);
-}
-
-.surface-sweep.is-closing .surface-sweep-ring {
-  animation: surfaceRingIn 0.9s cubic-bezier(0.6, 0, 0.4, 1) both;
-}
-
-.surface-sweep.is-closing .surface-sweep-ring.is-second {
-  display: none;
-}
-
-.surface-sweep-label {
-  position: absolute;
-  bottom: 14%;
-  font-family: var(--font-data), monospace;
-  font-size: 11px;
-  letter-spacing: 0.34em;
-  color: rgba(167, 243, 208, 0.9);
-  text-shadow: 0 0 14px rgba(52, 211, 153, 0.6);
-  animation: surfaceLabel 1.05s ease both;
-}
-
-@keyframes surfaceRingOut {
-  0% {
-    transform: scale(0);
-    opacity: 0;
-  }
-  25% {
-    opacity: 1;
-  }
-  100% {
-    transform: scale(1);
-    opacity: 0;
-  }
-}
-
-@keyframes surfaceRingIn {
-  0% {
-    transform: scale(1);
-    opacity: 0;
-  }
-  30% {
-    opacity: 1;
-  }
-  100% {
-    transform: scale(0);
-    opacity: 0;
-  }
-}
-
-@keyframes surfaceLabel {
-  0%,
-  100% {
-    opacity: 0;
-    letter-spacing: 0.6em;
-  }
-  30%,
-  70% {
-    opacity: 1;
-    letter-spacing: 0.34em;
-  }
-}
-
-/* Dashboard chrome powers on in sequence once the iris is open. */
-.surface-map.is-entering header,
-.surface-map.is-entering .layer-toolbar,
-.surface-map.is-entering .canary-compact,
-.surface-map.is-entering .replay-timeline,
-.surface-map.is-entering .tactical-presets {
-  animation: chromePowerOn 0.5s ease both;
-}
-
-.surface-map.is-entering header {
-  animation-delay: 0.45s;
-}
-
-.surface-map.is-entering .canary-compact,
-.surface-map.is-entering .tactical-presets {
-  animation-delay: 0.6s;
-}
-
-.surface-map.is-entering .layer-toolbar,
-.surface-map.is-entering .replay-timeline {
-  animation-delay: 0.72s;
-}
-
-@keyframes chromePowerOn {
-  0% {
-    opacity: 0;
-    filter: brightness(2.4);
-  }
-  40% {
-    opacity: 1;
-  }
-  55% {
-    opacity: 0.35;
-  }
-  100% {
-    opacity: 1;
-    filter: brightness(1);
-  }
+.landing-overlay.is-hidden {
+  opacity: 0;
+  visibility: hidden;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .surface-globe.is-leaving,
-  .surface-globe.is-entering,
-  .surface-map.is-entering,
-  .surface-map.is-leaving {
-    animation: surfaceFade 0.3s ease both;
-  }
-
-  .surface-globe.is-leaving,
-  .surface-map.is-leaving {
-    animation-direction: reverse;
-  }
-
-  .surface-sweep {
+  .hud-scan {
     display: none;
   }
 
-  .surface-map.is-entering header,
-  .surface-map.is-entering .layer-toolbar,
-  .surface-map.is-entering .canary-compact,
-  .surface-map.is-entering .replay-timeline,
-  .surface-map.is-entering .tactical-presets {
+  .lagoon-shell.is-wrapping .map-column > *,
+  .lagoon-shell.is-wrapping .map-stage > *,
+  .lagoon-shell.is-wrapping .map-root > * {
     animation: none;
-  }
-}
-
-@keyframes surfaceFade {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
   }
 }
 

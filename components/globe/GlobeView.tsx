@@ -7,7 +7,7 @@ import { FlyInHUD } from '@/components/globe/FlyInHUD';
 import { GlobeLoadingScreen } from '@/components/globe/GlobeLoadingScreen';
 import { GlobeOverlayUI } from '@/components/globe/GlobeOverlayUI';
 import { GlobeTooltip } from '@/components/globe/GlobeTooltip';
-import { clusterDots, type GlobeDot } from '@/lib/globe/GlobeDots';
+import { clusterDots, dotColorHex, dotSeverity, type GlobeDot } from '@/lib/globe/GlobeDots';
 import type { FlyToFrame } from '@/lib/globe/GlobeFlyTo';
 import { globeToMapView, latLngToSpherical, mapToGlobeView, type GlobeMapView } from '@/lib/globe/GlobeTransition';
 import { GlobeScene } from '@/lib/globe/GlobeScene';
@@ -42,29 +42,6 @@ function getMapZoomForDotType(type: GlobeDot['type']): number {
       return 7;
     default:
       return 8;
-  }
-}
-
-function markerColorByType(type: GlobeDot['type']): number {
-  switch (type) {
-    case 'fire':
-      return 0xf97316;
-    case 'earthquake':
-      return 0xf59e0b;
-    case 'conflict':
-      return 0xef4444;
-    case 'camera':
-      return 0x34d399;
-    case 'volcano':
-      return 0xef4444;
-    case 'outbreak':
-      return 0xa855f7;
-    case 'alert':
-      return 0xfacc15;
-    case 'news':
-      return 0x34d399;
-    default:
-      return 0x34d399;
   }
 }
 
@@ -310,6 +287,10 @@ export function GlobeView({ visible, initialMapView, onEnterDashboard, onFocusLo
       }
 
       if (layerId === 'volcanoes') {
+        // The volcano feed also carries the whole Smithsonian catalogue (~1,200 quiet volcanoes).
+        // Only volcanoes with a raised alert level are events; the rest turned the globe into amber confetti.
+        const alertLevel = String(props.alertLevel ?? '').toUpperCase();
+        if (!['ADVISORY', 'WATCH', 'WARNING'].includes(alertLevel)) continue;
         dots.push({
           id: `volcano-${String(feature.id ?? `${lat}-${lng}`)}`,
           lat,
@@ -395,7 +376,7 @@ export function GlobeView({ visible, initialMapView, onEnterDashboard, onFocusLo
           return;
         }
 
-        scene.triggerSurfaceRing(dot.lat, dot.lng, markerColorByType(dot.type));
+        scene.triggerSurfaceRing(dot.lat, dot.lng, dotColorHex(dot));
 
         if (dot.type === 'camera') {
           scene.flyToTarget({
@@ -486,14 +467,15 @@ export function GlobeView({ visible, initialMapView, onEnterDashboard, onFocusLo
     const radius = scene.getSphericalView().radius;
     scene.setDots(clusterDots(allDots, radius));
 
+    // New serious events announce themselves once with a ripple across the surface.
     const criticalDots = allDots.filter(
-      (dot) => dot.type === 'conflict' || (dot.type === 'earthquake' && Number(dot.data?.magnitude ?? 0) >= 5),
+      (dot) => dot.type !== 'camera' && dot.type !== 'news' && dot.data?.sourceId !== 'conflicts-static' && dotSeverity(dot) >= 0.6,
     );
 
     for (const dot of criticalDots.slice(0, 20)) {
       if (seenCriticalRef.current.has(dot.id)) continue;
       seenCriticalRef.current.add(dot.id);
-      scene.triggerSurfaceRing(dot.lat, dot.lng, dot.type === 'conflict' ? 0xef4444 : 0xf59e0b);
+      scene.triggerSurfaceRing(dot.lat, dot.lng, dotColorHex(dot));
     }
   }, [allDots]);
 
@@ -505,9 +487,10 @@ export function GlobeView({ visible, initialMapView, onEnterDashboard, onFocusLo
   }, [initialMapView, visible]);
 
   useEffect(() => {
+    sceneRef.current?.setPaused(!visible);
     if (visible) return;
     setHoveredDot(null);
-  }, [visible]);
+  }, [visible, loaded]);
 
   useEffect(() => {
     if (!visible) return;
@@ -547,7 +530,7 @@ export function GlobeView({ visible, initialMapView, onEnterDashboard, onFocusLo
 
   useEffect(() => {
     const scene = sceneRef.current;
-    if (!scene || !allDots.length) return;
+    if (!scene || !allDots.length || !visible) return;
 
     let frameId = 0;
     let lastTick = 0;
@@ -569,7 +552,7 @@ export function GlobeView({ visible, initialMapView, onEnterDashboard, onFocusLo
       cancelled = true;
       window.cancelAnimationFrame(frameId);
     };
-  }, [allDots]);
+  }, [allDots, visible]);
 
   const handleEnterDashboard = () => {
     const scene = sceneRef.current;

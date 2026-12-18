@@ -55,7 +55,7 @@ export class GlobeScene {
   private starfield: THREE.Points;
   private grid = createGlobeGrid();
   private tradeRoutes = new GlobeTradeRoutes();
-  private dots = new GlobeDotSystem();
+  private dots: GlobeDotSystem;
   private raycaster = new THREE.Raycaster();
   private pointer = new THREE.Vector2();
   private flyTo = new FlyToController();
@@ -84,10 +84,13 @@ export class GlobeScene {
   private sun: THREE.DirectionalLight | null = null;
   private lastSunUpdate = 0;
   private disposed = false;
+  private paused = false;
+  private started = false;
 
   constructor(canvas: HTMLCanvasElement, options: GlobeSceneOptions) {
     this.canvas = canvas;
     this.options = options;
+    this.dots = new GlobeDotSystem({ reducedMotion: options.reducedMotion });
 
     this.scene.background = new THREE.Color(0x050505);
 
@@ -446,8 +449,29 @@ export class GlobeScene {
     }
   }
 
+  // Stop drawing while the dashboard covers the globe; the GPU and battery go to the map instead.
+  setPaused(paused: boolean) {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      if (this.animationId) window.cancelAnimationFrame(this.animationId);
+      this.animationId = null;
+      this.clearHover();
+      return;
+    }
+    if (this.started && !this.disposed && this.animationId === null) {
+      this.clock.getDelta();
+      this.animate();
+    }
+  }
+
   private animate = () => {
     if (this.disposed) return;
+    this.started = true;
+    if (this.paused) {
+      this.animationId = null;
+      return;
+    }
 
     this.animationId = window.requestAnimationFrame(this.animate);
     const delta = this.clock.getDelta();

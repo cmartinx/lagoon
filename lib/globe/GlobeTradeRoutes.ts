@@ -41,6 +41,22 @@ function buildTrack(path: Array<[number, number]>, radius: number): THREE.Vector
   return points;
 }
 
+// Lift a surface track into an arc: endpoints stay on the ground, the middle rises with route length.
+function liftTrack(points: THREE.Vector3[], baseRadius: number): THREE.Vector3[] {
+  const cumulative = [0];
+  for (let i = 1; i < points.length; i += 1) {
+    cumulative.push(cumulative[i - 1]! + points[i - 1]!.angleTo(points[i]!));
+  }
+  const total = cumulative[cumulative.length - 1] || 1;
+  // Longer hauls fly higher, within a band that keeps every lane close enough to read against the map.
+  const peak = THREE.MathUtils.clamp(0.015 + total * 0.03, 0.02, 0.085);
+
+  return points.map((point, i) => {
+    const t = cumulative[i]! / total;
+    return point.clone().setLength(baseRadius + peak * Math.sin(Math.PI * t));
+  });
+}
+
 // Commodity sea lanes drawn on the globe, with light pulses travelling exporter -> importer.
 export class GlobeTradeRoutes {
   readonly group = new THREE.Group();
@@ -55,12 +71,21 @@ export class GlobeTradeRoutes {
 
     for (const route of TRADE_ROUTES) {
       const lane = COMMODITIES.findIndex((item) => item.id === route.commodity);
-      const points = buildTrack(route.path, BASE_RADIUS + lane * LANE_SPACING);
+      const radius = BASE_RADIUS + lane * LANE_SPACING;
+      const ground = buildTrack(route.path, radius);
+      const points = liftTrack(ground, radius);
       const color = new THREE.Color(COMMODITY_BY_ID[route.commodity].color);
+
+      // Faint ground trace keeps the real sea lane readable under the arc.
+      const shadow = new THREE.Line(
+        new THREE.BufferGeometry().setFromPoints(ground),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.1, depthWrite: false }),
+      );
+      this.group.add(shadow);
 
       const line = new THREE.Line(
         new THREE.BufferGeometry().setFromPoints(points),
-        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.34, depthWrite: false }),
+        new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.42, depthWrite: false }),
       );
       this.group.add(line);
 

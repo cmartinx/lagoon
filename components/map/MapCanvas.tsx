@@ -12,10 +12,9 @@ import { TacticalPresets } from '@/components/map/controls/TacticalPresets';
 import { MotionTracker } from '@/components/map/MotionTracker';
 import { ThreatPips } from '@/components/map/ThreatPips';
 import { mapLayerConfigs } from '@/components/map/layers';
-import { createLightPillarElement } from '@/components/map/layers/LightPillarLayer';
+import { buildEventColumns } from '@/components/map/eventColumns';
 import type { LayerConfig, LayerToggleKey } from '@/components/map/layers/types';
 import { useKeyboardShortcuts } from '@/hooks/useKeyboardShortcuts';
-import { shouldShowPillar, type PillarIntensity } from '@/lib/data/pillar-filter';
 import { useMapLayers } from '@/hooks/useMapLayers';
 import { layerCategories, type LayerCategory } from '@/lib/layers/categories';
 import { layerZoomConfigById, type LayerZoomConfig } from '@/lib/layers/zoom-config';
@@ -57,6 +56,8 @@ interface MapCanvasProps {
   // Lets the page switch a layer on from outside the map (e.g. opening the camera browser).
   requestedLayer?: { key: LayerToggleKey; nonce: number } | null;
   onLayerInteracted?: () => void;
+  // Landing mode: the same globe, slowly turning, satellite-dark, with the tactical labels and HUD put away.
+  cinematic?: boolean;
 }
 
 interface CriticalEvent {
@@ -122,23 +123,9 @@ const CATEGORY_BY_SHORTCUT = Object.fromEntries(
 
 const REPLAY_LAYER_IDS = new Set<LayerToggleKey>(['fires', 'earthquakes', 'conflicts']);
 const REPLAY_WINDOW_MS = 24 * 60 * 60_000;
-const MAX_PILLARS = 50;
-const MAX_RADIUS_EFFECTS = 20;
-const MAX_FIRE_PARTICLE_CONTAINERS = 30;
 const CONNECTION_SOURCE_ID = 'lagoon-connections-source';
 const CONNECTION_LAYER_ID = 'lagoon-connection-lines';
 
-interface VisualPriorityEvent {
-  id: string;
-  layerId: LayerToggleKey;
-  type: string;
-  lng: number;
-  lat: number;
-  score: number;
-  intensity: PillarIntensity;
-  color: string;
-  properties: Record<string, unknown>;
-}
 
 function buildDefaultToggles(isMobile = false): Record<LayerToggleKey, boolean> {
   const toggles = Object.fromEntries(ALL_LAYER_KEYS.map((key) => [key, false])) as Record<LayerToggleKey, boolean>;
@@ -269,12 +256,6 @@ function getVisualTypeForLayer(layerId: string) {
   return null;
 }
 
-function shouldRenderIntensityForZoom(intensity: PillarIntensity, zoom: number) {
-  if (zoom < 4) return false;
-  if (zoom < 8) return intensity === 'critical';
-  if (zoom < 12) return intensity === 'critical' || intensity === 'high';
-  return true;
-}
 
 function buildMilitaryGrid(): GeoJSON.FeatureCollection {
   const features: GeoJSON.Feature[] = [];
@@ -342,45 +323,76 @@ function formatRelativeMinutes(fromTs: number) {
   return `${days}d ago`;
 }
 
-function buildPriorityEvents(
-  features: GeoJSON.Feature[],
-  bounds: LngLatBounds,
-  zoom: number,
-  toggles: Record<LayerToggleKey, boolean>,
-): VisualPriorityEvent[] {
-  const candidates: VisualPriorityEvent[] = [];
 
-  for (const feature of features) {
-    const point = asPointFeature(feature);
-    if (!point) continue;
-    if (!bounds.contains([point.lng, point.lat])) continue;
+const COLUMN_SOURCE_ID = 'lagoon-event-columns';
+const RING_SOURCE_ID = 'lagoon-event-rings';
+const CINEMATIC_SATELLITE_ID = 'lagoon-cinematic-satellite';
 
-    const props = (feature.properties ?? {}) as Record<string, unknown>;
-    const layerId = String(props.layerId ?? '') as LayerToggleKey;
-    if (!layerId || !toggles[layerId]) continue;
+// Columns, their ripple rings and the landing-mode satellite layer, all native to the map.
+function addEventColumnLayers(map: MapBoxMap) {
+  const empty: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
+  const firstSymbol = map.getStyle().layers?.find((layer) => layer.type === 'symbol')?.id;
 
-    const type = getVisualTypeForLayer(layerId);
-    if (!type) continue;
-
-    const config = shouldShowPillar(props, type);
-    if (!config) continue;
-    if (!shouldRenderIntensityForZoom(config.intensity, zoom)) continue;
-
-    candidates.push({
-      id: String(feature.id ?? `${layerId}-${point.lat.toFixed(4)}-${point.lng.toFixed(4)}`),
-      layerId,
-      type,
-      lng: point.lng,
-      lat: point.lat,
-      score: config.score,
-      intensity: config.intensity,
-      color: config.color,
-      properties: props,
-    });
+  if (!map.getSource(CINEMATIC_SATELLITE_ID)) {
+    map.addSource(CINEMATIC_SATELLITE_ID, { type: 'raster', url: 'mapbox://mapbox.satellite', tileSize: 256 });
+    map.addLayer(
+      {
+        id: CINEMATIC_SATELLITE_ID,
+        type: 'raster',
+        source: CINEMATIC_SATELLITE_ID,
+        paint: {
+          'raster-opacity': 0,
+          'raster-opacity-transition': { duration: 1100, delay: 0 },
+          // Dimmed and desaturated so it sits in the graphite palette instead of reading as a photo.
+          'raster-brightness-max': 0.3,
+          'raster-saturation': -0.6,
+          'raster-contrast': 0.1,
+        },
+      } as AnyLayer,
+      firstSymbol,
+    );
   }
 
-  return candidates.sort((a, b) => b.score - a.score).slice(0, MAX_PILLARS);
+  // Every flat event dot lies on the surface instead of facing the screen, so it foreshortens with the globe.
+  for (const config of mapLayerConfigs) {
+    if (config.type === 'circle' && map.getLayer(config.id)) {
+      map.setPaintProperty(config.id, 'circle-pitch-alignment', 'map');
+    }
+  }
+
+  map.addSource(RING_SOURCE_ID, { type: 'geojson', data: empty });
+  map.addLayer({
+    id: RING_SOURCE_ID,
+    type: 'circle',
+    source: RING_SOURCE_ID,
+    paint: {
+      'circle-pitch-alignment': 'map',
+      'circle-color': 'rgba(0,0,0,0)',
+      'circle-stroke-color': ['get', 'color'],
+      'circle-stroke-width': 1.4,
+      'circle-radius': 4,
+      'circle-stroke-opacity': 0,
+    },
+  } as AnyLayer);
+
+  map.addSource(COLUMN_SOURCE_ID, { type: 'geojson', data: empty });
+  map.addLayer({
+    id: COLUMN_SOURCE_ID,
+    type: 'fill-extrusion',
+    source: COLUMN_SOURCE_ID,
+    paint: {
+      'fill-extrusion-color': ['get', 'color'],
+      'fill-extrusion-height': ['get', 'height'],
+      'fill-extrusion-base': 0,
+      'fill-extrusion-opacity': 0.95,
+      'fill-extrusion-vertical-gradient': false,
+      // Lit from within, so a column reads as light on the night side and never as a grey pipe.
+      'fill-extrusion-emissive-strength': 1,
+      'fill-extrusion-ambient-occlusion-intensity': 0,
+    },
+  } as AnyLayer);
 }
+
 
 function safeSetPaint(map: MapBoxMap, layerId: string, property: string, value: unknown) {
   if (!map.getLayer(layerId)) return;
@@ -581,6 +593,7 @@ export function MapCanvas({
   onCameraSelect,
   onChokepointSelect,
   requestedLayer,
+  cinematic = false,
 }: MapCanvasProps) {
   const mapboxRef = useRef<any>(null);
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
@@ -997,48 +1010,10 @@ export function MapCanvas({
     [],
   );
 
+  // The old DOM light pillars floated over the map like stickers; severity columns are now drawn by
+  // Mapbox itself (lagoon-event-columns). This only clears any markers left from before.
   const refreshVisualEffects = useCallback(() => {
-    const map = mapRef.current;
-    const mapbox = mapboxRef.current;
-    if (!map || !mapbox || !readyRef.current) return;
-
     clearVisualEffectMarkers();
-
-    if (reducedMotionRef.current) return;
-
-    const bounds = map.getBounds();
-    if (!bounds) return;
-    const zoom = map.getZoom();
-    const selected = buildPriorityEvents(displayGeoRef.current.features, bounds, zoom, togglesRef.current);
-
-    let ringCount = 0;
-    let particleCount = 0;
-
-    for (const event of selected) {
-      const includeThreatRadius = event.intensity === 'critical' && ringCount < MAX_RADIUS_EFFECTS;
-      const includeFireParticles =
-        event.type === 'fire' && toNumber(event.properties.frp, 0) >= 75 && particleCount < MAX_FIRE_PARTICLE_CONTAINERS;
-
-      if (includeThreatRadius) ringCount += 1;
-      if (includeFireParticles) particleCount += 1;
-
-      const element = createLightPillarElement({
-        color: event.color,
-        intensity: event.intensity,
-        includeThreatRadius,
-        includeFireParticles,
-        reducedMotion: reducedMotionRef.current,
-      });
-
-      const marker: Marker = new mapbox.Marker({
-        element,
-        anchor: 'bottom',
-      })
-        .setLngLat([event.lng, event.lat])
-        .addTo(map);
-
-      effectMarkersRef.current.push(marker);
-    }
   }, [clearVisualEffectMarkers]);
 
   const scheduleVisualEffectsRefresh = useCallback(() => {
@@ -1581,6 +1556,13 @@ export function MapCanvas({
           console.warn('[MAP] trade lanes skipped —', error instanceof Error ? error.message : error);
         }
 
+        try {
+          addEventColumnLayers(map);
+        } catch (error) {
+          console.warn('[MAP] event columns skipped —', error instanceof Error ? error.message : error);
+        }
+        map.on('zoomend', () => updateEventColumnsRef.current());
+
         const updateTelemetry = () => {
           const center = map.getCenter();
           const nextView = { lat: center.lat, lng: center.lng, zoom: map.getZoom() };
@@ -2072,6 +2054,100 @@ export function MapCanvas({
     updateConnectionLines,
   ]);
 
+  const updateEventColumnsRef = useRef<() => void>(() => {});
+  updateEventColumnsRef.current = () => {
+    const map = mapRef.current;
+    if (!map || !readyRef.current) return;
+    const enabled = new Set(Object.entries(togglesRef.current).filter(([, on]) => on).map(([key]) => key));
+    // The landing globe shows every event layer, whatever the dashboard toggles say.
+    const shown = cinematicRef.current ? new Set(['earthquakes', 'conflicts', 'gdelt-conflict', 'weather-alerts', 'volcanoes', 'outbreaks', 'gdacs-disasters']) : enabled;
+    const { columns, rings } = buildEventColumns(displayGeoRef.current.features, shown, map.getZoom());
+    (map.getSource(COLUMN_SOURCE_ID) as GeoJSONSource | undefined)?.setData(columns);
+    (map.getSource(RING_SOURCE_ID) as GeoJSONSource | undefined)?.setData(rings);
+  };
+
+  const cinematicRef = useRef(cinematic);
+  useEffect(() => {
+    cinematicRef.current = cinematic;
+    if (ready) updateEventColumnsRef.current();
+  }, [cinematic, ready, displayGeo, toggles]);
+
+  // Ripple rings: one shared phase, offset per event, so serious events breathe out of step.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || reducedMotionRef.current) return;
+    let frame = 0;
+    let last = 0;
+    const tick = (now: number) => {
+      frame = window.requestAnimationFrame(tick);
+      if (now - last < 50 || !map.getLayer(RING_SOURCE_ID)) return;
+      last = now;
+      const phase = (now / 3200) % 1;
+      const t = ['%', ['+', phase, ['get', 'offset']], 1];
+      map.setPaintProperty(RING_SOURCE_ID, 'circle-radius', ['+', 4, ['*', ['+', 10, ['*', 22, ['get', 'severity']]], t]]);
+      map.setPaintProperty(RING_SOURCE_ID, 'circle-stroke-opacity', ['*', 0.7, ['-', 1, t]]);
+    };
+    frame = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(frame);
+  }, [ready]);
+
+  // Landing mode swaps the tactical basemap for a dim satellite globe: labels, borders and roads fade out.
+  const basemapOpacityRef = useRef<Map<string, unknown>>(new Map());
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    const saved = basemapOpacityRef.current;
+    const duration = { duration: 1100, delay: cinematic ? 0 : 250 };
+
+    for (const layer of map.getStyle().layers ?? []) {
+      const id = layer.id;
+      // Only the basemap's own vector layers; our data layers and trade lanes stay as they are.
+      if (!('source' in layer) || layer.source !== 'composite' || id === 'lagoon-coastline') continue;
+      const keys: string[] =
+        layer.type === 'symbol' ? ['text-opacity', 'icon-opacity'] : layer.type === 'line' ? ['line-opacity'] : [];
+      for (const key of keys) {
+        const savedKey = `${id}:${key}`;
+        if (!saved.has(savedKey)) saved.set(savedKey, map.getPaintProperty(id, key as 'text-opacity') ?? 1);
+        safeSetPaint(map, id, `${key}-transition`, duration);
+        safeSetPaint(map, id, key, cinematic ? 0 : saved.get(savedKey));
+      }
+    }
+    safeSetPaint(map, CINEMATIC_SATELLITE_ID, 'raster-opacity', cinematic ? 1 : 0);
+    // The landing globe uses the full height (no header gap); let the canvas follow the container.
+    const resize = window.setTimeout(() => map.resize(), 380);
+    return () => window.clearTimeout(resize);
+  }, [cinematic, ready]);
+
+  // A slow turn while nobody is touching the landing globe.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready || !cinematic || reducedMotionRef.current) return;
+    let timer = 0;
+    let paused = false;
+    const pause = () => {
+      paused = true;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => {
+        paused = false;
+      }, 4000);
+    };
+    map.on('mousedown', pause);
+    map.on('touchstart', pause);
+    map.on('wheel', pause);
+    const spin = window.setInterval(() => {
+      if (paused || map.isMoving() || map.getZoom() > 3.5) return;
+      const center = map.getCenter();
+      map.easeTo({ center: [center.lng - 2, center.lat], duration: 1000, easing: (n) => n });
+    }, 1000);
+    return () => {
+      window.clearInterval(spin);
+      window.clearTimeout(timer);
+      map.off('mousedown', pause);
+      map.off('touchstart', pause);
+      map.off('wheel', pause);
+    };
+  }, [cinematic, ready]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
@@ -2396,7 +2472,7 @@ export function MapCanvas({
   }, []);
 
   useKeyboardShortcuts({
-    enabled: interactive,
+    enabled: interactive && !cinematic,
     onToggleCategory: (index) => {
       const categoryId = CATEGORY_BY_SHORTCUT[index];
       if (!categoryId) return;
@@ -2445,10 +2521,10 @@ export function MapCanvas({
   }, [displayGeo.features]);
 
   return (
-    <section className="relative h-full min-h-0 flex-1 border-r border-white/10 bg-bg-secondary">
+    <section className={cn('map-root relative h-full min-h-0 flex-1 border-r border-white/10 bg-bg-secondary', cinematic && 'is-cinematic')}>
       <div
         ref={mapContainerRef}
-        className={cn('h-full w-full', viewMode === 'nvg' && 'nvg-map', viewMode === 'thermal' && 'thermal-map')}
+        className={cn('map-container h-full w-full', viewMode === 'nvg' && 'nvg-map', viewMode === 'thermal' && 'thermal-map')}
         style={{ position: 'absolute', inset: 0 }}
       />
       <div className="map-grid-overlay" style={{ opacity: mapGridOpacity }} />
