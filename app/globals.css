@@ -1176,20 +1176,46 @@ html.nvg .nvg-grain {
   margin-right: 0;
 }
 
+/* Globe legend glyphs mirror the markers: green points for cameras, severity columns for events. */
 .legend-dot.camera {
   background: #34d399;
+  box-shadow: 0 0 6px rgba(52, 211, 153, 0.7);
 }
 
-.legend-dot.earthquake {
-  background: #f59e0b;
-}
-
+.legend-dot.earthquake,
 .legend-dot.conflict {
-  background: #ef4444;
+  width: 3px;
+  height: 11px;
+  margin-left: 2px;
+  border-radius: 1px;
+  background: linear-gradient(0deg, #f06a2f, rgba(240, 106, 47, 0.1));
 }
 
 .legend-dot.fire {
-  background: #ff6b35;
+  width: 5px;
+  height: 5px;
+  margin-left: 1px;
+  background: #f2a93b;
+  box-shadow: 0 0 5px rgba(242, 169, 59, 0.7);
+}
+
+.globe-severity-key {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(228, 228, 231, 0.45);
+}
+
+.globe-severity-key i {
+  display: block;
+  height: 3px;
+  min-width: 90px;
+  border-radius: 2px;
 }
 
 .globe-tooltip {

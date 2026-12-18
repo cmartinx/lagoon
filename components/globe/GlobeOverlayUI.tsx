@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from 'react';
 
 import { COMMODITIES } from '@/lib/data/trade-routes';
+import { SEVERITY_RAMP_CSS } from '@/lib/globe/GlobeDots';
 
 interface GlobeLegendCounts {
   cameras: number;
@@ -109,6 +110,11 @@ export function GlobeOverlayUI({ hintVisible, counts, onEnterDashboard }: GlobeO
             note={counts.conflictsAreSample ? 'sample' : undefined}
           />
           <LegendRow kind="fire" count={counts.fires} label="fires" />
+          <div className="globe-severity-key" aria-label="Severity scale: column height and colour">
+            <span>low</span>
+            <i style={{ background: `linear-gradient(90deg, ${SEVERITY_RAMP_CSS})` }} />
+            <span>high</span>
+          </div>
           <div className="globe-trade-key" aria-label="Trade lanes">
             {COMMODITIES.map((commodity) => (
               <span key={commodity.id}>
