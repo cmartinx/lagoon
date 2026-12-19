@@ -1,7 +1,7 @@
 import type { CommodityId } from '@/lib/data/trade-routes';
 
 // Instruments shown in the impact view. Symbols are Yahoo Finance tickers unless `source` says otherwise.
-export type InstrumentGroup = 'risk' | 'energy' | 'materials' | 'agriculture' | 'equities' | 'crypto';
+export type InstrumentGroup = 'risk' | 'fx' | 'energy' | 'materials' | 'agriculture' | 'equities' | 'crypto';
 
 export interface Instrument {
   id: string;
@@ -23,6 +23,9 @@ export const INSTRUMENTS: Instrument[] = [
   { id: 'vix', symbol: '^VIX', name: 'VIX volatility', unit: 'index', group: 'risk', cot: '1170E1' },
   { id: 'dxy', symbol: 'DX-Y.NYB', name: 'US dollar index', unit: 'index', group: 'risk', cot: '098662' },
   { id: 'gold', symbol: 'GC=F', name: 'Gold', unit: 'per ounce', group: 'risk', cot: '088691' },
+  { id: 'gbpusd', symbol: 'GBPUSD=X', name: 'Pound / US dollar', unit: 'USD per GBP', group: 'fx', cot: '096742' },
+  { id: 'eurusd', symbol: 'EURUSD=X', name: 'Euro / US dollar', unit: 'USD per EUR', group: 'fx', cot: '099741' },
+  { id: 'usdjpy', symbol: 'JPY=X', name: 'US dollar / yen', unit: 'JPY per USD', group: 'fx' },
   { id: 'brent', symbol: 'BZ=F', name: 'Brent crude', unit: 'per barrel', group: 'energy', commodity: 'crude' },
   { id: 'wti', symbol: 'CL=F', name: 'WTI crude', unit: 'per barrel', group: 'energy', cot: '067651' },
   { id: 'ttf', symbol: 'TTF=F', name: 'Dutch TTF gas', unit: 'per MWh', group: 'energy', commodity: 'lng' },
@@ -43,6 +46,7 @@ export const INSTRUMENT_BY_ID = Object.fromEntries(INSTRUMENTS.map((item) => [it
 
 export const GROUP_LABELS: Record<InstrumentGroup, string> = {
   risk: 'Risk gauges',
+  fx: 'Currencies',
   energy: 'Energy',
   materials: 'Materials',
   agriculture: 'Agriculture',

@@ -14,7 +14,11 @@
     "test:paper": "tsx scripts/test-paper.ts",
     "paper": "tsx scripts/paper.ts",
     "arb": "tsx scripts/arb.ts",
-    "test:arb": "tsx scripts/test-arb.ts"
+    "test:arb": "tsx scripts/test-arb.ts",
+    "discover": "tsx scripts/discover.ts",
+    "test:discovery": "tsx scripts/test-discovery.ts",
+    "props": "tsx scripts/props.ts",
+    "test:props": "tsx scripts/test-props.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",

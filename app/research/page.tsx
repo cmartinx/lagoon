@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CorrelationsTab } from '@/app/research/CorrelationsTab';
+import { DiscoveryTab } from '@/app/research/DiscoveryTab';
 import { DislocationsTab } from '@/app/research/DislocationsTab';
 import { ArbTab } from '@/app/research/ArbTab';
 import { CHOKEPOINTS } from '@/lib/data/trade-routes';
@@ -11,7 +12,7 @@ import { GROUP_LABELS, INSTRUMENTS } from '@/lib/markets/instruments';
 import type { HorizonResult, StudyResult } from '@/lib/research/event-study';
 import type { StoreSummary } from '@/lib/research/queries';
 import { SOURCE_LABELS, STREAMS, type StreamSource } from '@/lib/streams/catalog';
-import { LAYER_LABELS } from '@/lib/research/labels';
+import { LAYER_LABELS, layerLabel } from '@/lib/research/labels';
 import { EventLogTab } from '@/app/research/EventLogTab';
 import { HypothesesTab } from '@/app/research/HypothesesTab';
 import { PaperTab } from '@/app/research/PaperTab';
@@ -199,7 +200,7 @@ export default function ResearchPage() {
   const [liveOnly, setLiveOnly] = useState(false);
   const [result, setResult] = useState<StudyResponse | null>(null);
   const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState<'events' | 'log' | 'hypotheses' | 'paper' | 'correlations' | 'dislocations' | 'prediction'>('events');
+  const [tab, setTab] = useState<'events' | 'log' | 'hypotheses' | 'paper' | 'discovery' | 'correlations' | 'dislocations' | 'prediction'>('events');
 
   useEffect(() => {
     fetch('/api/research/summary')
@@ -271,7 +272,7 @@ export default function ResearchPage() {
               <tbody>
                 {summary.layers.map((row) => (
                   <tr key={row.layer}>
-                    <td>{LAYER_LABELS[row.layer] ?? row.layer}</td>
+                    <td>{layerLabel(row.layer)}</td>
                     <td>{row.count.toLocaleString()}</td>
                     <td>{row.live.toLocaleString()}</td>
                     <td>{row.backfilled.toLocaleString()}</td>
@@ -317,6 +318,7 @@ export default function ResearchPage() {
             ['hypotheses', 'Hypotheses', 'Write an idea down, then try to break it.'],
             ['paper', 'Paper trading', 'Follow a rule with pretend money and keep score.'],
             ['log', 'Event log', 'What Lagoon saw, and exactly when.'],
+            ['discovery', 'Discovery', 'Mine odd patterns, then try to kill them.'],
             ['correlations', 'Correlations', 'What moves together, and what moves first?'],
             ['dislocations', 'Dislocations', 'Which related prices have drifted apart?'],
             ['prediction', 'Arbitrage', 'Kalshi against Polymarket, after fees and rules.'],
@@ -332,6 +334,7 @@ export default function ResearchPage() {
       {tab === 'log' ? <EventLogTab /> : null}
       {tab === 'paper' ? <PaperTab /> : null}
       {tab === 'hypotheses' ? <HypothesesTab eventTypes={eventTypes} pricedSymbols={pricedSymbols} /> : null}
+      {tab === 'discovery' ? <DiscoveryTab /> : null}
       {tab === 'correlations' ? <CorrelationsTab /> : null}
       {tab === 'dislocations' ? <DislocationsTab /> : null}
       {tab === 'prediction' ? <ArbTab /> : null}

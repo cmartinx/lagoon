@@ -6,7 +6,7 @@ import { CHOKEPOINTS } from '@/lib/data/trade-routes';
 import { GROUP_LABELS, INSTRUMENTS } from '@/lib/markets/instruments';
 import type { HypothesisSpec, HypothesisTest, Period, PeriodResult } from '@/lib/research/hypothesis';
 import type { Hypothesis, HypothesisStatus } from '@/lib/research/hypothesis-store';
-import { LAYER_LABELS } from '@/lib/research/labels';
+import { layerLabel } from '@/lib/research/labels';
 
 const STATUS_LABELS: Record<HypothesisStatus, string> = {
   untested: 'Untested',
@@ -46,7 +46,7 @@ function yearsAgo(years: number): string {
 
 function describe(spec: HypothesisSpec): string {
   const instrument = INSTRUMENTS.find((item) => item.id === spec.instrument)?.name ?? spec.instrument;
-  const event = LAYER_LABELS[spec.layer] ?? spec.layer;
+  const event = layerLabel(spec.layer);
   const parts = [
     `Trigger: ${event}${spec.minMagnitude ? ` (M${spec.minMagnitude}+)` : ''}${
       spec.near ? ` near ${CHOKEPOINTS.find((point) => point.id === spec.near)?.name ?? spec.near}` : ''
@@ -368,7 +368,7 @@ export function HypothesesTab({
               >
                 {types.map((option) => (
                   <option key={option.id} value={option.id}>
-                    {LAYER_LABELS[option.id] ?? option.id} ({option.count.toLocaleString()})
+                    {layerLabel(option.id)} ({option.count.toLocaleString()})
                   </option>
                 ))}
               </select>

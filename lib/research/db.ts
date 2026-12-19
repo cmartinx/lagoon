@@ -174,6 +174,51 @@ const SCHEMA = `
     prices_failed  TEXT NOT NULL DEFAULT ''
   );
 
+  -- ── Discovery: mined patterns and the checks that decide whether one is believed. ──
+  -- Small settings and bookkeeping (verification criteria, the locked holdout date, weather sources).
+  CREATE TABLE IF NOT EXISTS research_meta (
+    key         TEXT PRIMARY KEY,
+    value       TEXT NOT NULL,
+    updated_at  INTEGER NOT NULL
+  );
+
+  -- Every change to the verification criteria, kept: moving the goalposts after seeing results is
+  -- itself a way to fool yourself, so the history stays visible.
+  CREATE TABLE IF NOT EXISTS discovery_criteria_log (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    at        INTEGER NOT NULL,
+    criteria  TEXT NOT NULL
+  );
+
+  -- One row per finding ever checked against the locked holdout. Append-only: each look makes the bar
+  -- higher for every later one, and a finding's holdout answer is never recomputed.
+  CREATE TABLE IF NOT EXISTS discovery_holdout_looks (
+    key     TEXT PRIMARY KEY,   -- condition > outcome @ window
+    at      INTEGER NOT NULL,
+    look    INTEGER NOT NULL,   -- 1 for the first finding ever checked, 2 for the second, ...
+    result  TEXT NOT NULL       -- JSON HoldoutResult
+  );
+
+  -- Why a condition might plausibly move an outcome, as judged by a person.
+  CREATE TABLE IF NOT EXISTS discovery_mechanisms (
+    key   TEXT PRIMARY KEY,     -- condition > outcome
+    tag   TEXT NOT NULL,        -- plausible | none
+    note  TEXT NOT NULL DEFAULT '',
+    at    INTEGER NOT NULL
+  );
+
+  -- Findings promoted to the hypothesis tracker. Each gets its own event type (layer) whose events are
+  -- the days the condition held, so the tracker and the paper ledger treat it like any other rule.
+  CREATE TABLE IF NOT EXISTS discovery_patterns (
+    layer          TEXT PRIMARY KEY,
+    key            TEXT NOT NULL UNIQUE,
+    condition      TEXT NOT NULL,
+    label          TEXT NOT NULL,
+    created_at     INTEGER NOT NULL,
+    hypothesis_id  TEXT,
+    snapshot       TEXT NOT NULL  -- JSON Finding as it stood when promoted
+  );
+
   CREATE TABLE IF NOT EXISTS price_ticks (
     symbol  TEXT NOT NULL,
     at      INTEGER NOT NULL,

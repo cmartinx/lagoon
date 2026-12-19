@@ -1,5 +1,6 @@
 import { fetchDailyCloses } from '@/lib/markets/history';
 import { instrumentsInPlay, isFinalBar, runPaperPass, type TickResult } from '@/lib/paper/ledger';
+import { refreshPatternEvents } from '@/lib/research/discovery-store';
 import { loadPrices } from '@/lib/research/queries';
 import { upsertDailyPrices } from '@/lib/research/recorder';
 
@@ -28,6 +29,15 @@ export async function paperTick(options: { now?: number; fetchPrices?: boolean }
       }
       await new Promise((resolve) => setTimeout(resolve, 300));
     }
+  }
+
+  // Discovered patterns in paper trading: write any new days their condition held as events, so the pass
+  // below sees them. A weather source that cannot be reached only delays those signals.
+  try {
+    const patterns = await refreshPatternEvents(now, { fetchWeather: options.fetchPrices !== false });
+    for (const failure of patterns.weatherFailed) console.warn(`[LAGOON] paper: no weather for ${failure}`);
+  } catch (error) {
+    console.warn(`[LAGOON] paper: pattern events not refreshed (${error instanceof Error ? error.message : error})`);
   }
 
   const result = runPaperPass(now, { ok: pricesOk.length, failed: pricesFailed });
