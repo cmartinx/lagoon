@@ -67,6 +67,7 @@ const dollars = (value: number) => `$${Math.round(value).toLocaleString('en-US')
 // the usual swing against you, and never more than a quarter of what the Kelly formula would suggest,
 // because the edge was estimated from the same data that selected it and is certainly overstated.
 const RISK_SHARE = 0.005;
+const MAX_SHARE = 0.1;
 
 export function buildStrategy(finding: Finding, criteria: Criteria, capital = 100_000, paperNotional = 5_000): Strategy | null {
   if (finding.verdict === 'invalid' || finding.outcomeKind !== 'price') return null;
@@ -95,13 +96,20 @@ export function buildStrategy(finding: Finding, criteria: Criteria, capital = 10
   const byRisk = swing > 0 ? riskBudget / (2 * swing) : 0;
   const kelly = swing > 0 ? Math.max(0, net / (swing * swing)) : 0;
   const kellyCap = (kelly / 4) * capital;
-  const notional = Math.max(0, Math.min(byRisk, kellyCap, capital));
-  const limiting = kellyCap < byRisk ? 'the quarter-Kelly cap, because the edge is small next to the swing' : 'the risk budget';
+  // Whatever the arithmetic says, no single idea gets more than a tenth of the account.
+  const ceiling = capital * MAX_SHARE;
+  const notional = Math.max(0, Math.min(byRisk, kellyCap, ceiling));
+  const limiting =
+    notional === ceiling
+      ? `the ceiling of ${(MAX_SHARE * 100).toFixed(0)}% of capital for any one idea`
+      : kellyCap < byRisk
+        ? 'the quarter-Kelly cap, because the edge is small next to the swing'
+        : 'the risk budget';
 
   const risks = [
     'It was found by searching, so the measured edge is overstated even after every check. Expect less going forward, possibly nothing.',
     `The usual swing over the holding period is ${pct(swing).replace('+', '±')}, ${swing > 0 && net > 0 ? `about ${Math.round(swing / net)} times the average edge` : 'far larger than the edge'}. Most of any single trade is noise.`,
-    `The worst matching day in the discovery period lost ${pct(-Math.abs(Math.min(0, finding.worst))).replace('+', '')}.`,
+    `The worst matching day in the discovery period lost ${(Math.abs(Math.min(0, finding.worst)) * 100).toFixed(2)}%.`,
   ];
   if (finding.mechanism.tag === 'none') risks.push('There is no known reason for it. Patterns with no cause tend to stop without warning.');
   if (weather) risks.push('History uses archived weather; live trading uses whatever the source reports that day, which can differ by a degree or two around the threshold.');
@@ -143,7 +151,7 @@ export function buildStrategy(finding: Finding, criteria: Criteria, capital = 10
       shareOfCapital: capital > 0 ? notional / capital : 0,
       kellyCap,
       paperNotional,
-      text: `Reliability ${(reliability * 100).toFixed(0)}% (same direction in ${finding.years.filter((year) => year.agrees).length} of ${finding.years.length} years${finding.verdict === 'valid' ? '' : ', halved until the holdout confirms it'}) scales the base risk of ${(RISK_SHARE * 100).toFixed(1)}% of capital. Risking ${dollars(riskBudget)} of ${dollars(capital)} on a move of twice the usual swing gives ${dollars(byRisk)}; a quarter of the Kelly size is ${dollars(kellyCap)}. The smaller is ${dollars(notional)}, set by ${limiting}. At ${finding.perYear.toFixed(0)} trades a year that is roughly ${dollars(notional * finding.perYear * net)} a year if the edge held in full. The paper ledger uses its own fixed ${dollars(paperNotional)} per trade.`,
+      text: `Reliability ${(reliability * 100).toFixed(0)}% (same direction in ${finding.years.filter((year) => year.agrees).length} of ${finding.years.length} years${finding.verdict === 'valid' ? '' : ', halved until the holdout confirms it'}) scales the base risk of ${(RISK_SHARE * 100).toFixed(1)}% of capital. Risking ${dollars(riskBudget)} of ${dollars(capital)} on a move of twice the usual swing gives ${dollars(byRisk)}; a quarter of the Kelly size is ${dollars(kellyCap)}. The size used is ${dollars(notional)}, set by ${limiting}. At ${finding.perYear.toFixed(0)} trades a year that is roughly ${dollars(notional * finding.perYear * net)} a year if the edge held in full. The paper ledger uses its own fixed ${dollars(paperNotional)} per trade.`,
     },
     risks,
     invalidation,

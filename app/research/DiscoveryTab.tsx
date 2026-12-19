@@ -45,7 +45,7 @@ function Mark({ check }: { check: Check }) {
 
 function Funnel({ result }: { result: DiscoveryResult }) {
   const stages = [
-    { label: 'Combinations tested', value: result.tested, noise: null as number | null, note: `${result.conditions.toLocaleString()} conditions × ${result.outcomes} outcomes` },
+    { label: 'Combinations tested', value: result.tested, noise: null as number | null, note: `${result.conditions.toLocaleString()} conditions × ${result.outcomes} outcomes (each market: which way, and how far)` },
     { label: 'Look significant on their own', value: result.lookSignificant, noise: median(result.noise.lookSignificant), note: 'p < 0.05, the usual bar for one test' },
     { label: 'Clear the multiple-testing penalty', value: result.clearFalseDiscovery, noise: median(result.noise.clearFalseDiscovery), note: `at most ${(result.criteria.maxFalseDiscovery * 100).toFixed(0)}% false alarms` },
     { label: 'Beat shuffled noise', value: result.beatNoise, noise: null, note: `stronger than the best of ${(result.criteria.noisePercentile * 100).toFixed(0)}% of shuffled runs` },

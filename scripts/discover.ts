@@ -37,7 +37,7 @@ function scan() {
   console.log(`Tested ${result.tested.toLocaleString()} combinations.`);
   console.log(`  look significant alone (p < 0.05): ${result.lookSignificant.toLocaleString()}   shuffled noise makes ${median(result.noise.lookSignificant).toLocaleString()} (median of ${result.noise.runs} runs)`);
   console.log(`  clear the false-discovery cut:     ${result.clearFalseDiscovery.toLocaleString()}   shuffled noise makes ${median(result.noise.clearFalseDiscovery).toLocaleString()}`);
-  console.log(`  beat the noise bar (|t| > ${result.noise.bar.toFixed(2)}):   ${result.beatNoise}`);
+  console.log(`  beat the noise bar (strength > ${result.noise.bar.toFixed(2)}):   ${result.beatNoise}`);
   console.log(`  pass every check but the holdout:  ${result.candidates}`);
   console.log(`  valid:                             ${result.valid}`);
   for (const note of result.notes) console.log(`  note: ${note}`);
