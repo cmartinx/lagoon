@@ -23,6 +23,19 @@ export interface PredictionMarket {
   seriesTicker?: string; // Kalshi: the series, which is what its fee multiplier hangs off
   rules?: string;
   resolutionSource?: string;
+  // Set when the market is "this side wins this game". The sports matcher pairs on these fields, not on wording.
+  sport?: SportSide;
+}
+
+export interface SportSide {
+  side: string; // the team or player YES pays on
+  opponent: string;
+  code?: string; // the venue's short code for the side (LAL), where it gives one
+  startsAt: number | null; // scheduled start, as the venue gives it
+  league?: string;
+  women?: boolean; // a women's competition, where the venue says so
+  draw: boolean; // the venue lists a separate draw outcome for this game
+  twoWay: boolean; // Polymarket only: one market with two named outcomes, so a draw or no-result splits 50-50
 }
 
 export function mid(market: PredictionMarket): number | null {

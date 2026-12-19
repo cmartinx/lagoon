@@ -1,7 +1,8 @@
 import { feeTerms, priceLock, type LockQuote } from '@/lib/prediction/fees';
 import { fetchKalshiBook, fetchKalshiByTicker, fetchKalshiMarkets, fetchKalshiSeriesFee, parseKalshiMarket, type BookLevel } from '@/lib/prediction/kalshi';
 import { matchMarkets } from '@/lib/prediction/match';
-import { fetchPolymarketBook, fetchPolymarketById, fetchPolymarketMarkets, parseGammaMarket } from '@/lib/prediction/polymarket';
+import { fetchPolymarketBook, fetchPolymarketById, fetchPolymarketMarkets, parseGammaFor } from '@/lib/prediction/polymarket';
+import { checkSportsRules, matchSports } from '@/lib/prediction/sports';
 import { checkRules, type RuleCheck, type RuleVerdict } from '@/lib/prediction/rules';
 import type { PredictionMarket } from '@/lib/prediction/types';
 import { getDb } from '@/lib/research/db';
@@ -28,7 +29,9 @@ export const ARB_SETTINGS = {
   hurdle: Number(process.env.LAGOON_ARB_HURDLE ?? 0.05),
   // Read the full order books when the top-of-book spread is within this of break-even before fees.
   bookWithin: 0.01,
-  maxBooksPerPass: 40,
+  maxBooksPerPass: 60,
+  // A spread that can absorb less than this many dollars before it closes is marked as a thin book.
+  thinDollars: 100,
   rediscoverAfterMs: 6 * 3_600_000,
 };
 
@@ -124,6 +127,13 @@ export function ensureArbSchema() {
     );
     CREATE INDEX IF NOT EXISTS arb_opps_pair ON arb_opportunities (pair_id, closed_at);
   `);
+  // Added with sports: what kind of pair it is, when the game starts, and whether the automatic rules
+  // reading rests on templates that have been read (so it counts without a pair-by-pair review).
+  const columns = new Set((getDb().prepare('PRAGMA table_info(arb_pairs)').all() as Array<{ name: string }>).map((column) => column.name));
+  if (!columns.has('kind')) getDb().exec("ALTER TABLE arb_pairs ADD COLUMN kind TEXT NOT NULL DEFAULT 'question'");
+  if (!columns.has('starts_at')) getDb().exec('ALTER TABLE arb_pairs ADD COLUMN starts_at INTEGER');
+  if (!columns.has('league')) getDb().exec('ALTER TABLE arb_pairs ADD COLUMN league TEXT');
+  if (!columns.has('auto_trusted')) getDb().exec('ALTER TABLE arb_pairs ADD COLUMN auto_trusted INTEGER NOT NULL DEFAULT 0');
 }
 
 interface PairRow {
@@ -153,10 +163,15 @@ interface PairRow {
   reviewed_at: number | null;
   reviewed_by: string | null;
   active: number;
+  kind: 'question' | 'sports';
+  starts_at: number | null;
+  league: string | null;
+  auto_trusted: number;
 }
 
 // Which directions do the rules support? A review, where there is one, replaces the automatic reading.
-export function allowedDirections(pair: Pick<PairRow, 'auto_verdict' | 'auto_wider' | 'review_verdict'>): { directions: Direction[]; verified: boolean } {
+export function allowedDirections(pair: Pick<PairRow, 'auto_verdict' | 'auto_wider' | 'review_verdict'> & { auto_trusted?: number | null }): { directions: Direction[]; verified: boolean } {
+  const trusted = Boolean(pair.auto_trusted);
   if (pair.review_verdict) {
     if (pair.review_verdict === 'different') return { directions: [], verified: true };
     if (pair.review_verdict === 'wider-polymarket') return { directions: ['yes-polymarket'], verified: true };
@@ -164,8 +179,8 @@ export function allowedDirections(pair: Pick<PairRow, 'auto_verdict' | 'auto_wid
     return { directions: ['yes-polymarket', 'yes-kalshi'], verified: true };
   }
   if (pair.auto_verdict === 'different') return { directions: [], verified: false };
-  if (pair.auto_verdict === 'one-way') return { directions: [pair.auto_wider === 'kalshi' ? 'yes-kalshi' : 'yes-polymarket'], verified: false };
-  return { directions: ['yes-polymarket', 'yes-kalshi'], verified: false };
+  if (pair.auto_verdict === 'one-way') return { directions: [pair.auto_wider === 'kalshi' ? 'yes-kalshi' : 'yes-polymarket'], verified: trusted };
+  return { directions: ['yes-polymarket', 'yes-kalshi'], verified: trusted };
 }
 
 export interface PassResult {
@@ -222,20 +237,27 @@ async function runPass(options: { discover?: boolean | 'auto' }): Promise<PassRe
       kalshiCount = ks.value.length;
       const upsert = db.prepare(`
         INSERT INTO arb_pairs (id, pm_id, ks_ticker, pm_title, ks_title, pm_url, ks_url, pm_token, ks_series, pm_rules, ks_rules, similarity,
-          first_seen, last_matched, closes_at, pm_fee_rate, pm_fee_exp, auto_verdict, auto_wider, auto_checks, active)
+          first_seen, last_matched, closes_at, pm_fee_rate, pm_fee_exp, auto_verdict, auto_wider, auto_checks, active, kind, starts_at, league, auto_trusted)
         VALUES (@id, @pm_id, @ks_ticker, @pm_title, @ks_title, @pm_url, @ks_url, @pm_token, @ks_series, @pm_rules, @ks_rules, @similarity,
-          @at, @at, @closes_at, @pm_fee_rate, @pm_fee_exp, @auto_verdict, @auto_wider, @auto_checks, 1)
+          @at, @at, @closes_at, @pm_fee_rate, @pm_fee_exp, @auto_verdict, @auto_wider, @auto_checks, 1, @kind, @starts_at, @league, @auto_trusted)
         ON CONFLICT (id) DO UPDATE SET pm_title = excluded.pm_title, ks_title = excluded.ks_title, pm_url = excluded.pm_url, ks_url = excluded.ks_url,
           pm_token = excluded.pm_token, ks_series = excluded.ks_series, pm_rules = excluded.pm_rules, ks_rules = excluded.ks_rules,
           similarity = excluded.similarity, last_matched = excluded.last_matched, closes_at = excluded.closes_at, pm_fee_rate = excluded.pm_fee_rate,
-          pm_fee_exp = excluded.pm_fee_exp, auto_verdict = excluded.auto_verdict, auto_wider = excluded.auto_wider, auto_checks = excluded.auto_checks, active = 1
+          pm_fee_exp = excluded.pm_fee_exp, auto_verdict = excluded.auto_verdict, auto_wider = excluded.auto_wider, auto_checks = excluded.auto_checks, active = 1,
+          kind = excluded.kind, starts_at = excluded.starts_at, league = excluded.league, auto_trusted = excluded.auto_trusted
       `);
       const exists = db.prepare('SELECT 1 FROM arb_pairs WHERE id = ?');
-      const matched = matchMarkets(pm.value, ks.value, { limit: 400 });
+      // Questions are paired on wording; games on teams, side and start time.
+      const matched = matchMarkets(pm.value.filter((market) => !market.sport), ks.value.filter((market) => !market.sport), { limit: 400 });
+      const games = matchSports(pm.value, ks.value)
+        // Once a game starts the two venues' prices are read seconds apart while both are moving, so only games still to start are tracked.
+        .filter((pair) => (pair.polymarket.sport?.startsAt ?? 0) > started + 5 * 60_000)
+        .map((pair) => ({ ...pair, report: checkSportsRules(pair.polymarket, pair.kalshi, pair) }));
       db.transaction(() => {
-        for (const pair of matched) {
+        for (const pair of [...matched.map((item) => ({ ...item, report: null as null | ReturnType<typeof checkSportsRules> })), ...games]) {
           const id = `${pair.polymarket.id}:${pair.kalshi.id}`;
-          const report = checkRules(pair.polymarket, pair.kalshi);
+          const sport = pair.report ? pair.polymarket.sport : undefined;
+          const report = pair.report ?? checkRules(pair.polymarket, pair.kalshi);
           if (!exists.get(id)) newPairs.push(id);
           const closes = [pair.polymarket.closesAt, pair.kalshi.closesAt].filter((value): value is number => value !== null);
           upsert.run({
@@ -252,7 +274,12 @@ async function runPass(options: { discover?: boolean | 'auto' }): Promise<PassRe
             ks_rules: pair.kalshi.rules ?? null,
             similarity: pair.similarity,
             at: started,
-            closes_at: closes.length ? Math.max(...closes) : null,
+            // A game pays out soon after it ends, well before either market's listed closing time.
+            closes_at: sport?.startsAt ? sport.startsAt + 6 * 3_600_000 : closes.length ? Math.max(...closes) : null,
+            kind: sport ? 'sports' : 'question',
+            starts_at: sport?.startsAt ?? null,
+            league: sport ? pair.kalshi.sport?.league ?? sport.league ?? null : null,
+            auto_trusted: pair.report?.recognised ? 1 : 0,
             pm_fee_rate: pair.polymarket.feeRate ?? null,
             pm_fee_exp: pair.polymarket.feeExponent ?? null,
             auto_verdict: report.verdict,
@@ -267,13 +294,16 @@ async function runPass(options: { discover?: boolean | 'auto' }): Promise<PassRe
     }
   }
 
+  // Games that have started since the last look.
+  db.prepare("UPDATE arb_pairs SET active = 0 WHERE kind = 'sports' AND active = 1 AND starts_at IS NOT NULL AND starts_at <= ?").run(started);
   const pairs = db.prepare('SELECT * FROM arb_pairs WHERE active = 1').all() as PairRow[];
 
   // Kalshi's fee multiplier hangs off the series; read it once per series.
   const setFee = db.prepare('UPDATE arb_pairs SET ks_fee_mult = ? WHERE ks_series = ?');
+  const knownFee = db.prepare('SELECT ks_fee_mult AS multiplier FROM arb_pairs WHERE ks_series = ? AND ks_fee_mult IS NOT NULL LIMIT 1');
   for (const series of new Set(pairs.filter((pair) => pair.ks_fee_mult === null && pair.ks_series).map((pair) => pair.ks_series as string))) {
     try {
-      const fee = await fetchKalshiSeriesFee(series);
+      const fee = (knownFee.get(series) as { multiplier: number } | undefined) ?? (await fetchKalshiSeriesFee(series));
       setFee.run(fee.multiplier, series);
       for (const pair of pairs) if (pair.ks_series === series) pair.ks_fee_mult = fee.multiplier;
     } catch (error) {
@@ -291,9 +321,9 @@ async function runPass(options: { discover?: boolean | 'auto' }): Promise<PassRe
     if (pm.status === 'fulfilled' && ks.status === 'fulfilled') {
       const retire = db.prepare('UPDATE arb_pairs SET active = 0 WHERE id = ?');
       for (const pair of stale) {
-        const rawPm = pm.value.get(pair.pm_id);
+        const rawPm = pm.value.get(pair.pm_id.split('#')[0]);
         const rawKs = ks.value.get(pair.ks_ticker);
-        const polymarket = rawPm ? parseGammaMarket(rawPm) : null;
+        const polymarket = rawPm ? parseGammaFor(pair.pm_id, rawPm) : null;
         const kalshi = rawKs ? parseKalshiMarket(rawKs) : null;
         if (polymarket && kalshi) quotes.set(pair.id, { polymarket, kalshi });
         // Closed or delisted on a venue: nothing left to track.
@@ -324,7 +354,9 @@ async function runPass(options: { discover?: boolean | 'auto' }): Promise<PassRe
   };
   // Pairs the rules rule out come last: their spreads are logged but never acted on.
   const usable = (pair: PairRow) => (allowedDirections(pair).directions.length > 0 ? 1 : 0);
-  pairs.sort((a, b) => usable(b) - usable(a) || roughGross(b) - roughGross(a));
+  // Then pairs whose rules have been read, so unreviewed look-alikes cannot use up the ration.
+  const checked = (pair: PairRow) => (allowedDirections(pair).verified ? 1 : 0);
+  pairs.sort((a, b) => usable(b) - usable(a) || checked(b) - checked(a) || roughGross(b) - roughGross(a));
 
   for (const pair of pairs) {
     const quote = quotes.get(pair.id);
@@ -488,6 +520,11 @@ export interface PairView {
   firstSeen: number;
   closesAt: number | null;
   active: boolean;
+  kind: 'question' | 'sports';
+  startsAt: number | null;
+  league: string | null;
+  autoTrusted: boolean; // the automatic reading rests on rule templates that have been read
+  thinBook: boolean; // the spread closes after less than ARB_SETTINGS.thinDollars
   autoVerdict: RuleVerdict;
   autoWider: 'polymarket' | 'kalshi' | null;
   checks: RuleCheck[];
@@ -542,11 +579,17 @@ const HISTORY_POINTS = 120;
 export function arbView(): ArbView {
   ensureArbSchema();
   const db = getDb();
-  const rows = db.prepare('SELECT * FROM arb_pairs ORDER BY first_seen').all() as PairRow[];
+  // Finished games pile up by the hundred a day; keep only the ones that were ever flagged.
+  const rows = db
+    .prepare("SELECT * FROM arb_pairs WHERE kind != 'sports' OR active = 1 OR id IN (SELECT pair_id FROM arb_opportunities) ORDER BY first_seen")
+    .all() as PairRow[];
   const latest = db.prepare('SELECT * FROM arb_quotes WHERE pair_id = ? ORDER BY at DESC LIMIT ?');
 
+  const flaggedOnce = new Set((db.prepare('SELECT DISTINCT pair_id FROM arb_opportunities').all() as Array<{ pair_id: string }>).map((item) => item.pair_id));
+
   const pairs: PairView[] = rows.map((row) => {
-    const quotes = latest.all(row.id, HISTORY_POINTS) as Array<Record<string, number | string | null>>;
+    // Hundreds of games are tracked at once and most never open a spread, so they carry a short trail.
+    const quotes = latest.all(row.id, row.kind === 'sports' && !flaggedOnce.has(row.id) ? 12 : HISTORY_POINTS) as Array<Record<string, number | string | null>>;
     const last = quotes[0];
     return {
       id: row.id,
@@ -556,6 +599,11 @@ export function arbView(): ArbView {
       firstSeen: row.first_seen,
       closesAt: row.closes_at,
       active: row.active === 1,
+      kind: row.kind,
+      startsAt: row.starts_at,
+      league: row.league,
+      autoTrusted: row.auto_trusted === 1,
+      thinBook: last?.from_book === 1 && typeof last.cost === 'number' && last.cost < ARB_SETTINGS.thinDollars,
       autoVerdict: row.auto_verdict,
       autoWider: row.auto_wider,
       checks: JSON.parse(row.auto_checks) as RuleCheck[],
@@ -630,7 +678,7 @@ export function arbView(): ArbView {
       flaggedNow: active.filter((pair) => ['actionable', 'thin', 'unverified'].includes(liveTier(pair))).length,
       actionableNow: active.filter((pair) => liveTier(pair) === 'actionable').length,
       reviewed: active.filter((pair) => pair.review).length,
-      different: active.filter((pair) => allowedDirections({ auto_verdict: pair.autoVerdict, auto_wider: pair.autoWider, review_verdict: pair.review?.verdict ?? null }).directions.length === 0).length,
+      different: active.filter((pair) => allowedDirections({ auto_verdict: pair.autoVerdict, auto_wider: pair.autoWider, review_verdict: pair.review?.verdict ?? null, auto_trusted: pair.autoTrusted ? 1 : 0 }).directions.length === 0).length,
       passes: span.n,
       firstPass: span.first,
       lastPass: span.last,

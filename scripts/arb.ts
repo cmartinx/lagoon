@@ -133,7 +133,8 @@ async function main() {
     }
     case 'pending': {
       const view = arbView();
-      const wanting = view.pairs.filter((pair) => pair.active && !pair.review && pair.latest && (pair.latest.gross ?? 0) > 0);
+      // Games whose rules fit a template already read do not need a pair-by-pair reading.
+      const wanting = view.pairs.filter((pair) => pair.active && !pair.review && !pair.autoTrusted && pair.latest && (pair.latest.gross ?? 0) > 0);
       console.log(`${wanting.length} pair${wanting.length === 1 ? '' : 's'} with a positive spread and no review.`);
       for (const pair of wanting) {
         console.log(`\n=== ${pair.id}\nGross ${cents(pair.latest!.gross)}, net ${cents(pair.latest!.net)}, ${legs(pair.latest!.direction)}. Automatic check: ${pair.autoVerdict}.`);

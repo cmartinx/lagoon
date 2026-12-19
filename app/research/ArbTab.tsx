@@ -50,6 +50,16 @@ function TierBadge({ tier }: { tier: Tier }) {
 const legNames = (direction: string | null) =>
   direction === 'yes-kalshi' ? { yes: 'Kalshi', no: 'Polymarket' } : { yes: 'Polymarket', no: 'Kalshi' };
 
+// "Spain Liga ACB · starts Sat 1:00 PM"
+function gameLine(pair: PairView): string {
+  const start = pair.startsAt ? new Date(pair.startsAt).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : null;
+  return [pair.league ?? 'Game', start ? `starts ${start}` : null].filter(Boolean).join(' · ');
+}
+
+function usd(value: number | null): string {
+  return value === null ? '–' : `$${value < 10 ? value.toFixed(2) : Math.round(value).toLocaleString()}`;
+}
+
 function rulesSummary(pair: PairView): { text: string; tone: 'ok' | 'warn' | 'bad' } {
   if (pair.review) {
     if (pair.review.verdict === 'different') return { text: 'Read: different bets', tone: 'bad' };
@@ -57,6 +67,12 @@ function rulesSummary(pair: PairView): { text: string; tone: 'ok' | 'warn' | 'ba
     return { text: `Read: one direction only (YES on ${pair.review.verdict === 'wider-kalshi' ? 'Kalshi' : 'Polymarket'})`, tone: 'ok' };
   }
   if (pair.autoVerdict === 'different') return { text: 'Automatic check: different bets', tone: 'bad' };
+  // Game markets are written from a few templates per sport, which were read once rather than game by game.
+  if (pair.kind === 'sports' && pair.autoTrusted) {
+    return pair.autoVerdict === 'one-way'
+      ? { text: `Standard game rules: one direction only (YES on ${pair.autoWider === 'kalshi' ? 'Kalshi' : 'Polymarket'})`, tone: 'ok' }
+      : { text: 'Standard game rules: same bet if the game is played', tone: 'ok' };
+  }
   if (pair.autoVerdict === 'one-way') return { text: `Automatic check: one direction only (YES on ${pair.autoWider === 'kalshi' ? 'Kalshi' : 'Polymarket'})`, tone: 'warn' };
   if (pair.autoVerdict === 'same') return { text: 'Automatic check found no difference. Not read by a person.', tone: 'warn' };
   return { text: 'Rules not confirmed', tone: 'warn' };
@@ -196,7 +212,11 @@ function RulesPanel({ pair, onReview, busy }: { pair: PairView; onReview: (pairI
           <b>{pair.review.by === 'you' ? 'Your reading' : `Read by ${pair.review.by}`}</b> on {clock(pair.review.at)}: {pair.review.note || 'no note.'}
         </p>
       ) : (
-        <p className="arb-reading is-open">Nobody has read both rule texts yet. The checks below compare wording only.</p>
+        <p className="arb-reading is-open">
+          {pair.kind === 'sports' && pair.autoTrusted
+            ? "Both venues write game markets from a standard template for each sport. Claude read those templates once (Dec 18, 2026); this game's texts were checked against them automatically, not read one by one."
+            : 'Nobody has read both rule texts yet. The checks below compare wording only.'}
+        </p>
       )}
       <ul className="arb-checks">
         {pair.checks.map((check, index) => (
@@ -270,7 +290,8 @@ function OpportunityCard({ pair, now, onReview, busy }: { pair: PairView; now: n
           <TierBadge tier={quote.tier} />
           <h4>{pair.polymarket.title}</h4>
           <p className="arb-sub">
-            Kalshi: {pair.kalshi.title.split(' — ').slice(-2).join(' · ')} <span className="research-mono">{pair.kalshi.ticker}</span>
+            {pair.kind === 'sports' ? gameLine(pair) : `Kalshi: ${pair.kalshi.title.split(' — ').slice(-2).join(' · ')}`} <span className="research-mono">{pair.kalshi.ticker}</span>
+            {pair.thinBook ? <span className="arb-thin"> thin book: {usd(quote.cost)} fits</span> : null}
           </p>
         </div>
         <div className="arb-net">
@@ -380,7 +401,7 @@ function History({ items, now }: { items: OpportunityView[]; now: number }) {
   );
 }
 
-type Filter = 'positive' | 'all' | 'unread' | 'different';
+type Filter = 'positive' | 'all' | 'unread' | 'different' | 'sports';
 
 export function ArbTab() {
   const [arb, setArb] = useState<ArbView | null>(null);
@@ -490,6 +511,7 @@ export function ArbTab() {
       if (filter === 'positive') return (pair.latest!.gross ?? -1) > 0;
       if (filter === 'unread') return !pair.review;
       if (filter === 'different') return !pair.latest!.allowed;
+      if (filter === 'sports') return pair.kind === 'sports';
       return true;
     });
     return list.sort((a, b) => Number(b.latest!.allowed) - Number(a.latest!.allowed) || (b.latest!.net ?? -9) - (a.latest!.net ?? -9));
@@ -633,13 +655,14 @@ export function ArbTab() {
 
       <section className="arb-block">
         <div className="arb-block-head">
-          <h3>Every matched question</h3>
+          <h3>Every matched question and game</h3>
           <div className="arb-filter" role="group" aria-label="Filter pairs">
             {(
               [
                 ['positive', 'Under $1.00 before fees'],
                 ['unread', 'Rules not read'],
                 ['different', 'Different bets'],
+                ['sports', 'Sports'],
                 ['all', 'All'],
               ] as Array<[Filter, string]>
             ).map(([id, label]) => (
@@ -670,7 +693,7 @@ export function ArbTab() {
                   <td className="is-text">
                     <div>{pair.polymarket.title}</div>
                     <div className="research-dim">
-                      {pair.kalshi.title.split(' — ').slice(-2).join(' · ')} <span className="research-mono">{pair.kalshi.ticker}</span>
+                      {pair.kind === 'sports' ? gameLine(pair) : pair.kalshi.title.split(' — ').slice(-2).join(' · ')} <span className="research-mono">{pair.kalshi.ticker}</span>
                     </div>
                   </td>
                   <td className="research-mono">
@@ -683,6 +706,7 @@ export function ArbTab() {
                   <td className="research-mono">
                     {quote.allowed ? cents(quote.net) : <s title="The rules do not support this direction">{cents(quote.net)}</s>}
                     {!quote.fromBook && (quote.gross ?? -1) > 0 ? <div className="research-dim">top of book</div> : null}
+                    {pair.thinBook && (quote.net ?? 0) > 0 ? <div className="arb-thin" title="How many dollars the spread can take before it closes">thin: {usd(quote.cost)} fits</div> : null}
                   </td>
                   <td>
                     <span className={`arb-rules-line is-${rules.tone}`}>{rules.text}</span>

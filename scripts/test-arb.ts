@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import { feeTerms, kalshiFee, kalshiFeePer, polymarketFeePer, priceLock } from '@/lib/prediction/fees';
 import { tokens, matchMarkets } from '@/lib/prediction/match';
 import { checkRules, comparator } from '@/lib/prediction/rules';
-import type { PredictionMarket } from '@/lib/prediction/types';
+import { checkSportsRules, matchSports, nameScore } from '@/lib/prediction/sports';
+import type { PredictionMarket, SportSide } from '@/lib/prediction/types';
 
 const near = (actual: number, expected: number, message: string) => assert.ok(Math.abs(actual - expected) < 1e-9, `${message}: ${actual} vs ${expected}`);
 const market = (venue: 'polymarket' | 'kalshi', title: string, extra: Partial<PredictionMarket> = {}): PredictionMarket => ({
@@ -72,5 +73,38 @@ assert.deepEqual(tokens('Hike 25bps'), tokens('increase 25 bps'), 'venue wording
   assert.equal(pairs[0].polymarket.id, 'p1', 'the 50 bp question must not pair with the 25 bp one');
 }
 console.log('ok  matching pairs like with like and keeps numbers apart');
+
+// Sports: paired on teams, side and start, never on wording.
+{
+  const start = Date.UTC(2026, 11, 20, 18);
+  const side = (venue: 'polymarket' | 'kalshi', id: string, sport: Partial<SportSide> & { side: string; opponent: string }, extra: Partial<PredictionMarket> = {}) =>
+    market(venue, `${sport.side} to beat ${sport.opponent}`, { id, seriesTicker: venue === 'kalshi' ? 'KXACBGAME' : undefined, sport: { startsAt: start, draw: false, twoWay: venue === 'polymarket', ...sport }, ...extra });
+  const hoops = { pm: 'This market will resolve to "A" if A wins the game. Overtime is included. If the game is canceled this market will resolve 50-50.', ks: 'If A wins the game, then the market resolves to Yes. If the game is cancelled, all markets will resolve to a fair price.' };
+
+  assert.ok(nameScore('Utah Utes', 'Utah') > 0.85 && nameScore('Florida State Seminoles', 'Florida St.') > 0.85);
+  assert.ok(nameScore('West Georgia Wolves', 'West Florida') < 0.6, 'one shared word is not a match');
+
+  const pm = [side('polymarket', '1#0', { side: 'Real Madrid', opponent: 'Basket Zaragoza' }, { rules: hoops.pm }), side('polymarket', '1#1', { side: 'Basket Zaragoza', opponent: 'Real Madrid' }, { rules: hoops.pm })];
+  const ks = [side('kalshi', 'K-RMA', { side: 'Real Madrid', opponent: 'Basket Zaragoza 2002' }, { rules: hoops.ks }), side('kalshi', 'K-ZAR', { side: 'Basket Zaragoza 2002', opponent: 'Real Madrid' }, { rules: hoops.ks })];
+  const pairs = matchSports(pm, ks);
+  assert.equal(pairs.length, 2);
+  assert.ok(pairs.every((pair) => (pair.polymarket.id === '1#0') === (pair.kalshi.id === 'K-RMA')), 'each side pairs with the same side, not its opponent');
+  const report = checkSportsRules(pairs[0].polymarket, pairs[0].kalshi, pairs[0]);
+  assert.equal(report.verdict, 'same');
+  assert.ok(report.checks.some((check) => check.name === 'Game never played' && check.status === 'warn'), 'a cancelled game is always called out');
+
+  assert.equal(matchSports(pm, ks.map((item) => ({ ...item, sport: { ...item.sport!, startsAt: start + 30 * 3_600_000 } }))).length, 0, 'the same teams a day later are a different game');
+  assert.equal(matchSports(pm, ks.map((item) => ({ ...item, sport: { ...item.sport!, women: true } }))).length, 0, "a men's game never pairs with the women's");
+
+  // Soccer: Polymarket's yes/no pays NO on a cancelled game, so only YES on Kalshi is covered.
+  const soccer = checkSportsRules(
+    side('polymarket', '9', { side: 'Arsenal FC', opponent: 'Fulham FC', draw: true, twoWay: false }, { rules: 'If Arsenal FC wins, this market will resolve to "Yes". If the game is canceled this market will resolve to "No". This market refers only to the outcome within the first 90 minutes of regular play plus stoppage time.' }),
+    side('kalshi', 'K-ARS', { side: 'Arsenal', opponent: 'Fulham', draw: true }, { rules: 'If Arsenal wins after 90 minutes plus stoppage time (does not include extra time or penalties), then the market resolves to Yes. If the game is cancelled the market will resolve to a fair price.' }),
+    { similarity: 1, startGapHours: 0 },
+  );
+  assert.equal(soccer.verdict, 'one-way');
+  assert.equal(soccer.widerYes, 'kalshi');
+}
+console.log('ok  games pair on teams, side, start time and competition, and cancelled games are flagged');
 
 console.log('\nall arbitrage tracker checks passed');

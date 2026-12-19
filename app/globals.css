@@ -4523,3 +4523,9 @@ section:has(.content-panel) .canary-expanded .canary-compact {
   .arb-legs > i { display: none; }
   .arb-headline { align-items: flex-start; }
 }
+
+.arb-thin {
+  color: #c2852a;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}
