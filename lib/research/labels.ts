@@ -15,3 +15,8 @@ export const LAYER_LABELS: Record<string, string> = {
   'chokepoint-disrupted': 'Chokepoint moved to disrupted',
   'chokepoint-calm': 'Chokepoint returned to calm',
 };
+
+// Findings promoted from discovery get an event type of their own, named by a hash.
+export function layerLabel(layer: string): string {
+  return LAYER_LABELS[layer] ?? (layer.startsWith('pattern-') ? `Discovered pattern ${layer.slice(8, 14)}` : layer);
+}
