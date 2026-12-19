@@ -4224,3 +4224,28 @@ section:has(.content-panel) .canary-expanded .canary-compact {
   min-width: 0;
   font-family: var(--font-ui), sans-serif;
 }
+
+/* Paper trading tab */
+.paper-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+.paper-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 1px;
+  margin: 16px 0 12px;
+  background: rgba(255, 255, 255, 0.07);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+}
+.paper-stats > div { display: grid; gap: 4px; padding: 12px 14px; background: #0d0d0d; }
+.paper-stats span {
+  font-family: var(--font-data), monospace;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: rgba(228, 228, 231, 0.5);
+}
+.paper-stats strong { font-family: var(--font-data), monospace; font-size: 22px; font-weight: 500; color: #f4f4f5; }
+.paper-stats strong.is-up { color: #34d399; }
+.paper-stats strong.is-down { color: #f87171; }
+.paper-stats em { font-size: 12px; font-style: normal; color: rgba(228, 228, 231, 0.5); }
+.paper-curve { display: block; width: 100%; max-width: 560px; height: 90px; margin-bottom: 8px; }
+.research-input.paper-short { min-width: 0; width: 110px; }
