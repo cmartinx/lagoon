@@ -2,12 +2,14 @@
 
 import { useMemo } from 'react';
 
-import { HeadlineList, LiveVideoSection, QuoteRows } from '@/components/panels/SituationSections';
+import { HeadlineList, LiveVideoSection, PositioningRows, QuoteRows, StreamRows } from '@/components/panels/SituationSections';
 import { useDataSource } from '@/hooks/useDataSource';
 import { useHeadlines } from '@/hooks/useHeadlines';
 import { useMarketQuotes } from '@/hooks/useMarketQuotes';
+import { useStreams } from '@/hooks/useStreams';
 import { STRESS_COLOR, computeChokepointStatus } from '@/lib/data/trade-stress';
 import { GROUP_LABELS, instrumentsForCommodities, type InstrumentGroup } from '@/lib/markets/instruments';
+import { STREAM_GROUP_LABELS, type StreamGroup } from '@/lib/streams/catalog';
 import { CHOKEPOINT_KEYWORDS, keywordsFromText, relatedHeadlines } from '@/lib/news/related';
 import { useDataStore } from '@/lib/store/data-store';
 
@@ -37,12 +39,14 @@ interface PredictionMarket {
 }
 
 const MAJOR_QUAKE = 6;
-const GROUP_ORDER: InstrumentGroup[] = ['risk', 'energy', 'materials', 'agriculture', 'equities'];
+const GROUP_ORDER: InstrumentGroup[] = ['risk', 'energy', 'materials', 'agriculture', 'equities', 'crypto'];
+const STREAM_ORDER: StreamGroup[] = ['rates', 'credit', 'liquidity', 'inventories'];
 
 // What is happening, and which markets, headlines and live feeds sit next to it.
 export function ImpactPanelContent({ onFlyTo }: ImpactPanelContentProps) {
   const mapGeo = useDataStore((state) => state.mapGeo);
   const market = useMarketQuotes();
+  const streams = useStreams();
   const headlines = useHeadlines();
   const polymarket = useDataSource<PredictionMarket[]>('polymarket');
 
@@ -108,6 +112,7 @@ export function ImpactPanelContent({ onFlyTo }: ImpactPanelContentProps) {
           <ul className="situation-list">
             {situations.map((situation) => {
               const quotes = market.quotes.filter((quote) => situation.instrumentIds.includes(quote.id));
+              const crowd = streams.positioning.filter((row) => row.instrumentId && situation.instrumentIds.includes(row.instrumentId));
               return (
                 <li key={situation.id} className="situation-card" style={{ borderLeftColor: situation.color }}>
                   <div className="situation-kind" style={{ color: situation.color }}>
@@ -126,6 +131,13 @@ export function ImpactPanelContent({ onFlyTo }: ImpactPanelContentProps) {
                     <>
                       <div className="trade-detail-label">Benchmarks to watch</div>
                       <QuoteRows quotes={quotes} />
+                    </>
+                  ) : null}
+
+                  {crowd.length > 0 ? (
+                    <>
+                      <div className="trade-detail-label">How speculators are positioned</div>
+                      <PositioningRows rows={crowd} />
                     </>
                   ) : null}
 
@@ -168,6 +180,49 @@ export function ImpactPanelContent({ onFlyTo }: ImpactPanelContentProps) {
           </p>
         ) : null}
       </section>
+
+      <section>
+        <h3 className="trade-heading">Rates, credit and liquidity</h3>
+        {streams.readings.length === 0 ? (
+          <p className="intel-card-muted">
+            {streams.loaded ? 'Rates and credit feeds unreachable. Everything else works without them.' : 'Fetching rates and credit.'}
+          </p>
+        ) : (
+          STREAM_ORDER.map((group) => {
+            // Inventories only exist with a key, so show whatever arrived; elsewhere keep to the shortlist.
+            const readings = streams.readings.filter((reading) => reading.group === group && (reading.panel || group === 'inventories'));
+            if (readings.length === 0) return null;
+            return (
+              <div key={group} className="tape-group">
+                <div className="trade-detail-label">{STREAM_GROUP_LABELS[group]}</div>
+                <StreamRows readings={readings} />
+              </div>
+            );
+          })
+        )}
+        {streams.readings.length > 0 ? (
+          <p className="trade-footnote">
+            {streams.sources.filter((source) => source !== 'CFTC').join(', ')}. Official daily and weekly figures, published
+            with a delay of a day or more; each row shows the date it describes. Change is against the previous reading,
+            with the move over about a month beside it.
+            {streams.unavailable.length > 0 ? ` Unreachable just now: ${streams.unavailable.join(', ')}.` : ''}
+            {streams.needsKey.length > 0 ? ` Not configured: ${streams.needsKey.join(', ')}.` : ''}
+          </p>
+        ) : null}
+      </section>
+
+      {streams.positioning.length > 0 ? (
+        <section>
+          <h3 className="trade-heading">Futures positioning</h3>
+          <PositioningRows rows={streams.positioning} />
+          <p className="trade-footnote">
+            CFTC Commitments of Traders, legacy futures-only report. Large speculators&apos; long positions minus short, as a
+            share of all open contracts, with the weekly change and where the reading sits in the last three years.
+            Measured each Tuesday and published the following Friday, so it is always several days old. Crowded
+            positioning is context, not a timing signal.
+          </p>
+        </section>
+      ) : null}
 
       {predictions.length > 0 ? (
         <section>

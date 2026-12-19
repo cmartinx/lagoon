@@ -2,7 +2,13 @@
 import { parseKalshiMarket } from '@/lib/prediction/kalshi';
 import { buildPair, matchMarkets } from '@/lib/prediction/match';
 import { parseGammaMarket } from '@/lib/prediction/polymarket';
+import { parseKalshiCandles, parsePolymarketHistory } from '@/lib/prediction/history';
+import { listTracked, oddsSeriesName, pickTracked, trackMarkets } from '@/lib/prediction/tracked';
+import type { PredictionMarket } from '@/lib/prediction/types';
+import { loadAllSeries } from '@/lib/research/series-loader';
+import { upsertSeries } from '@/lib/research/recorder';
 import assert from 'node:assert/strict';
+import { dailyChange } from '@/lib/markets/quotes';
 
 process.env.LAGOON_DB_PATH = ':memory:';
 
@@ -10,7 +16,9 @@ import { runEventStudy, type DailyClose, type StudyEvent } from '@/lib/research/
 import { getDb } from '@/lib/research/db';
 import { featureToEvent, insertEvents, recordSourceResult, upsertDailyPrices } from '@/lib/research/recorder';
 import { loadEvents, loadPrices, loadSummary } from '@/lib/research/queries';
-import { falseDiscoveryAdjust, lagProfile, scanCorrelations, type NamedSeries } from '@/lib/research/correlation';
+import { alignToCalendar, falseDiscoveryAdjust, lagProfile, scanCorrelations, tradingCalendar, transform, type NamedSeries } from '@/lib/research/correlation';
+import { STREAMS, STREAM_BY_ID, knownOn } from '@/lib/streams/catalog';
+import { parseCoinbaseCandles, parseCotRows, parseEia, parseFredCsv, parseTreasuryCash } from '@/lib/streams/sources';
 import { scanDislocations } from '@/lib/research/dislocation';
 import { testHypothesis, type HypothesisSpec } from '@/lib/research/hypothesis';
 import { createHypothesis, runHypothesis, updateHypothesis } from '@/lib/research/hypothesis-store';
@@ -290,7 +298,272 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   console.log('ok  prediction markets: formats read, same question paired, different thresholds kept apart');
 }
 
-// 9. Point-in-time log: revisions are appended, not overwritten; passes are logged; thresholds use the revision time.
+// 12. Public data streams: each source's format is read, and gaps and junk are dropped.
+{
+  const fred = parseFredCsv('observation_date,DGS10\n2026-12-14,4.21\n2026-12-15,.\n2026-12-16,\n2026-12-17,4.25\n');
+  assert.deepEqual(fred, [{ day: '2026-12-14', value: 4.21 }, { day: '2026-12-17', value: 4.25 }]);
+
+  const cot = parseCotRows([
+    { cftc_contract_market_code: '067651', report_date_as_yyyy_mm_dd: '2026-12-15T00:00:00.000', open_interest_all: '2000000', noncomm_positions_long_all: '400000', noncomm_positions_short_all: '100000' },
+    { cftc_contract_market_code: '067651', report_date_as_yyyy_mm_dd: '2026-12-08T00:00:00.000', open_interest_all: '2000000', noncomm_positions_long_all: '100000', noncomm_positions_short_all: '300000' },
+    { cftc_contract_market_code: '067651', report_date_as_yyyy_mm_dd: '2026-12-01T00:00:00.000', open_interest_all: '0', noncomm_positions_long_all: '1', noncomm_positions_short_all: '1' },
+  ]);
+  assert.equal(cot.length, 2, 'a week with no open interest is dropped');
+  assert.equal(cot[0].day, '2026-12-08', 'oldest first');
+  assert.equal(cot[0].netPct, -10);
+  assert.equal(cot[1].netPct, 15);
+
+  // Both layouts of the Daily Treasury Statement.
+  const cash = parseTreasuryCash([
+    { record_date: '2021-06-01', account_type: 'Federal Reserve Account', open_today_bal: '700000', close_today_bal: '690000' },
+    { record_date: '2026-12-16', account_type: 'Treasury General Account (TGA) Opening Balance', open_today_bal: '800000', close_today_bal: 'null' },
+    { record_date: '2026-12-16', account_type: 'Treasury General Account (TGA) Closing Balance', open_today_bal: '812345', close_today_bal: 'null' },
+  ]);
+  assert.deepEqual(cash, [{ day: '2021-06-01', value: 690000 }, { day: '2026-12-16', value: 812345 }]);
+
+  const candles = parseCoinbaseCandles([[1797465600, 1, 2, 1.5, 1.8, 10], [1797379200, 1, 2, 1.5, 1.6, 10], ['bad']]);
+  assert.deepEqual(candles.map((row) => row.value), [1.6, 1.8], 'oldest first');
+  assert.equal(candles[1].day, new Date(1797465600_000).toISOString().slice(0, 10));
+
+  assert.deepEqual(parseEia({ response: { data: [{ period: '2026-12-11', value: '421000' }, { period: '2026-12-04', value: null }] } }), [{ day: '2026-12-11', value: 421000 }]);
+  assert.deepEqual(parseEia({ error: 'bad key' }), []);
+  console.log('ok  public data streams: FRED, CFTC, Treasury, Coinbase and EIA formats read');
+}
+
+// 13. Streams are filed under the day they were published, not the day they describe.
+{
+  const cot = STREAMS.find((stream) => stream.source === 'cftc')!;
+  assert.equal(knownOn(cot, '2026-12-15'), '2026-12-18', 'Tuesday positions are known on Friday');
+  assert.equal(knownOn(STREAM_BY_ID['treasury:tga'], '2026-12-18'), '2026-12-22', 'a Friday statement skips the weekend');
+  assert.equal(knownOn(STREAM_BY_ID['fred:DGS10'], '2026-12-17'), '2026-12-17', 'a market yield is known the day it trades');
+  assert.equal(new Set(STREAMS.map((stream) => stream.id)).size, STREAMS.length, 'stream ids are unique');
+  console.log('ok  streams are dated by publication');
+}
+
+// 14. Rates, weekly reports and weekend markets in the correlation scan.
+{
+  const base = randomWalk(900, 41);
+  const random = rng(123);
+
+  // A yield that wanders through zero: log returns would be undefined, plain changes are not.
+  let level = 0;
+  const walk = base.map((row) => {
+    level += (random() + random() - 1) * 0.06;
+    return { day: row.day, value: level };
+  });
+  const middle = walk.reduce((total, point) => total + point.value, 0) / walk.length;
+  const yieldPoints = walk.map((point) => ({ day: point.day, value: point.value - middle }));
+  assert.ok(yieldPoints.some((point) => point.value < 0), 'test yield goes negative');
+  const changes = transform({ id: 'y', label: 'Yield', kind: 'rate', points: yieldPoints });
+  assert.equal(changes.size, yieldPoints.length - 1);
+
+  // A price that follows the yield's change one day later.
+  let price = 100;
+  const follower = base.map((row, index) => {
+    const push = index >= 2 ? (yieldPoints[index - 1].value - yieldPoints[index - 2].value) * 0.08 : 0;
+    price *= Math.exp(push + (random() - 0.5) * 0.012);
+    return { day: row.day, value: price };
+  });
+
+  // A weekly report, published on Fridays, whose change is followed by a price the next trading day.
+  const fridays = base.filter((row) => new Date(`${row.day}T00:00:00Z`).getUTCDay() === 5).map((row) => row.day);
+  let net = 5;
+  const report = fridays.map((day) => {
+    net += (random() + random() - 1) * 6;
+    return { day, value: net };
+  });
+  const reportChange = new Map(report.slice(1).map((point, index) => [point.day, point.value - report[index].value]));
+  const dayIndex = new Map(base.map((row, index) => [row.day, index]));
+  const mondayPush = new Map<number, number>();
+  for (const [day, change] of reportChange) mondayPush.set(dayIndex.get(day)! + 1, change * 0.004);
+  let second = 50;
+  const reportFollower = base.map((row, index) => {
+    second *= Math.exp((mondayPush.get(index) ?? 0) + (random() - 0.5) * 0.01);
+    return { day: row.day, value: second };
+  });
+
+  // The same walk as noise0, but with a quote every calendar day, as crypto has.
+  const weekday = randomWalk(900, 600);
+  const everyDay: Array<{ day: string; value: number }> = [];
+  for (let i = 0; i < weekday.length; i += 1) {
+    everyDay.push({ day: weekday[i].day, value: weekday[i].close });
+    if (i + 1 < weekday.length) {
+      const next = new Date(`${weekday[i].day}T00:00:00Z`);
+      for (next.setUTCDate(next.getUTCDate() + 1); next.toISOString().slice(0, 10) < weekday[i + 1].day; next.setUTCDate(next.getUTCDate() + 1)) {
+        everyDay.push({ day: next.toISOString().slice(0, 10), value: weekday[i].close * 1.5 });
+      }
+    }
+  }
+
+  const series: NamedSeries[] = [
+    { id: 'yield', label: 'Yield', kind: 'rate', points: yieldPoints },
+    { id: 'follower', label: 'Follower', kind: 'price', points: follower },
+    { id: 'report', label: 'Weekly report', kind: 'report', points: report },
+    { id: 'report-follower', label: 'Report follower', kind: 'price', points: reportFollower },
+    { id: 'always-open', label: 'Always open', kind: 'price', continuous: true, points: everyDay },
+    ...Array.from({ length: 3 }, (_, index) => ({
+      id: `noise${index}`,
+      label: `Noise ${index}`,
+      kind: 'price' as const,
+      points: randomWalk(900, 600 + index).map((row) => ({ day: row.day, value: row.close })),
+    })),
+  ];
+
+  const calendar = tradingCalendar(series);
+  assert.equal(calendar.length, 900, 'weekend quotes do not widen the trading calendar');
+  const aligned = transform(alignToCalendar(series[4], calendar));
+  const plain = transform(series[5]);
+  assert.equal(aligned.size, plain.size);
+  for (const [day, value] of plain) assert.ok(Math.abs((aligned.get(day) ?? 9) - value) < 1e-12, 'weekend quotes are skipped, so Monday spans Friday to Monday');
+
+  const result = scanCorrelations(series);
+  const yieldLead = result.leads.find((row) => row.a === 'yield' && row.b === 'follower');
+  assert.ok(yieldLead && yieldLead.lag === 1 && yieldLead.r > 0.15, 'yield change leads the price by a day');
+  const reportLead = result.leads.find((row) => row.a === 'report' && row.b === 'report-follower');
+  assert.ok(reportLead && reportLead.lag === 1 && reportLead.r > 0.3, `report change leads by a day, got ${reportLead?.r}`);
+  assert.ok(result.leads.every((row) => row.bKind === 'price' || row.bKind === 'rate'), 'only tradable things are led');
+  assert.ok(!result.leads.some((row) => row.b === 'report'), 'nothing is said to predict a report');
+  const twin = result.sameDay.find((row) => [row.a, row.b].includes('always-open') && [row.a, row.b].includes('noise0'));
+  assert.ok(twin && twin.r > 0.999, 'the always-open copy matches its weekday twin');
+  assert.equal(result.leads.length, 2, `no other leads invented: ${result.leads.map((row) => `${row.a}>${row.b}@${row.lag}`).join(' ')}`);
+
+  const focused = scanCorrelations(series, { focus: 'report' });
+  assert.equal(focused.tested, result.tested, 'a focus does not shrink the correction');
+  assert.ok(focused.leads.length === 1 && focused.leads[0].a === 'report');
+
+  // A report published on a market holiday rolls to the next trading day rather than vanishing.
+  const holiday = alignToCalendar({ id: 'h', label: 'h', kind: 'report', points: [{ day: '2020-01-04', value: 1 }] }, calendar);
+  assert.deepEqual(holiday.points, [{ day: '2020-01-06', value: 1 }]);
+
+  // A curve spread is not compared with its own legs.
+  const curve = scanCorrelations([
+    { id: 'ten', label: '10y', kind: 'rate', points: yieldPoints },
+    { id: 'curve', label: 'Curve', kind: 'rate', derived: true, points: yieldPoints.map((point) => ({ day: point.day, value: point.value - 0.3 })) },
+  ]);
+  assert.equal(curve.tested, 0);
+  console.log(`ok  rates, weekly reports and weekend markets: planted leads found (r=${yieldLead.r.toFixed(2)}, ${reportLead.r.toFixed(2)}), nothing else invented`);
+}
+
+// 15. Dislocations between yields use the spread, and never pair a yield with a price.
+{
+  const base = randomWalk(700, 77);
+  const random = rng(9);
+  let short = -0.2;
+  let wobble = 0;
+  const two: Array<{ day: string; value: number }> = [];
+  const ten: Array<{ day: string; value: number }> = [];
+  base.forEach((row, index) => {
+    short += (random() + random() - 1) * 0.05;
+    wobble = wobble * 0.9 + (random() - 0.5) * 0.02;
+    // The long yield sits 1.2 points above, then jumps half a point further in the final week.
+    const push = index > base.length - 6 ? 0.5 : 0;
+    two.push({ day: row.day, value: short });
+    ten.push({ day: row.day, value: short + 1.2 + wobble + push });
+  });
+  const result = scanDislocations([
+    { id: 'ten', label: '10y', kind: 'rate', points: ten },
+    { id: 'two', label: '2y', kind: 'rate', points: two },
+    { id: 'px', label: 'Price', kind: 'price', points: base.map((row) => ({ day: row.day, value: row.close })) },
+  ]);
+  assert.equal(result.pairsTested, 1, 'a yield is never paired with a price');
+  assert.equal(result.results.length, 1);
+  const row = result.results[0];
+  assert.equal(row.measure, 'spread');
+  assert.ok(row.z > 2, `stretched: z=${row.z}`);
+  assert.ok(Math.abs(row.usualRatio - 1.2) < 0.05 && row.ratio > 1.6, `spread ${row.ratio} against usual ${row.usualRatio}`);
+  console.log(`ok  yield pair measured as a spread: ${row.ratio.toFixed(2)} pp against a usual ${row.usualRatio.toFixed(2)} pp`);
+}
+
+// 16. Prediction-market odds: history formats, which markets get tracked, and how they enter the scans.
+{
+  const pm = parsePolymarketHistory(
+    { data: [{ timestamp: 1797379200, price: 0.74, resolution_seconds: 86400 }, { timestamp: 1797465600, price: 0.785, resolution_seconds: 86400 }, { timestamp: 1797632170, price: 0.825, resolution_seconds: 0 }, { timestamp: 1797552000, price: 7 }] },
+    '2026-12-18',
+  );
+  assert.deepEqual(pm, [{ day: '2026-12-16', value: 0.74 }, { day: '2026-12-17', value: 0.785 }], 'the live point and junk are dropped');
+  assert.deepEqual(parsePolymarketHistory({ error: 'retired' }), []);
+
+  const ks = parseKalshiCandles(
+    {
+      candlesticks: [
+        { end_period_ts: 1796014800, price: { close_dollars: '0.1100' }, yes_bid: { close_dollars: '0.1100' }, yes_ask: { close_dollars: '0.1300' } },
+        // No trade that day and a one-sided book: fall back to nothing rather than invent a price.
+        { end_period_ts: 1796101200, price: {}, yes_bid: { close_dollars: '0.0000' }, yes_ask: { close_dollars: '1.0000' } },
+        { end_period_ts: 1796187600, price: { close: 14 }, yes_bid: {}, yes_ask: {} },
+      ],
+    },
+    '2026-12-18',
+  );
+  assert.equal(ks.length, 2);
+  assert.ok(Math.abs(ks[0].value - 0.12) < 1e-9 && ks[0].day === '2026-11-30', 'midpoint of the closing quote');
+  assert.equal(ks[1].value, 0.14, 'older cents format');
+
+  const market = (venue: 'polymarket' | 'kalshi', id: string, title: string, price: number, volume: number, historyKey: string | undefined = 'k'): PredictionMarket => ({
+    venue, id, title, yesBid: price - 0.01, yesAsk: price + 0.01, last: price, volume24h: volume, liquidity: null, closesAt: null, historyKey,
+  });
+  const picks = pickTracked([
+    market('polymarket', '1', 'Will the Fed decrease interest rates by 25 bps after the January 2027 meeting?', 0.4, 9000),
+    market('polymarket', '2', 'Will the Fed increase interest rates by 50+ bps after the January 2027 meeting?', 0.01, 90000), // pinned near zero
+    market('polymarket', '3', 'Fed rate cut in March 2027?', 0.5, 20), // nobody trades it
+    market('polymarket', '4', 'Will the Fed cut rates twice in 2027?', 0.5, 9000, ''), // no way to fetch history
+    market('kalshi', 'KXFED-A', 'Fed decision in January 2027 — Will the Fed cut rates?', 0.42, 7000, 'KXFED'),
+    market('kalshi', 'KXWAR', 'Star Wars box office opening weekend above $100m?', 0.5, 9000), // "war" in the wrong sense
+    market('polymarket', '5', 'Russia x Ukraine ceasefire by June 30, 2027?', 0.2, 5000),
+    market('polymarket', '6', 'Will it rain in Seattle tomorrow?', 0.5, 9000),
+  ]);
+  assert.deepEqual(picks.map((pick) => `${pick.topic.id}:${pick.market.id}`), ['fed:1', 'fed:KXFED-A', 'conflict:5']);
+
+  assert.equal(trackMarkets(picks, 1_000), 3);
+  assert.equal(trackMarkets(picks, 2_000), 0, 'tracking is idempotent');
+  assert.ok(listTracked().every((row) => row.firstTracked === 1_000), 'first-tracked time is kept');
+
+  // Two venues quoting the same question, a few points apart, then pulled wide apart at the end.
+  const base = randomWalk(700, 31);
+  const random = rng(8);
+  let odds = 0.4;
+  let wobble = 0;
+  const a: Array<{ day: string; value: number }> = [];
+  const b: Array<{ day: string; value: number }> = [];
+  base.forEach((row, index) => {
+    odds = Math.min(0.9, Math.max(0.1, odds + (random() + random() - 1) * 0.03));
+    wobble = wobble * 0.8 + (random() - 0.5) * 0.008;
+    a.push({ day: row.day, value: odds });
+    b.push({ day: row.day, value: odds - 0.02 + wobble - (index > base.length - 5 ? 0.08 : 0) });
+  });
+  upsertSeries(oddsSeriesName('polymarket', '1'), a);
+  upsertSeries(oddsSeriesName('kalshi', 'KXFED-A'), b);
+  const loaded = loadAllSeries().filter((item) => item.kind === 'odds');
+  assert.equal(loaded.length, 2, 'only tracked markets with stored history are loaded');
+  assert.ok(loaded[0].label.startsWith('Odds: ') && loaded.some((item) => item.label.endsWith('(Kalshi)')));
+
+  const gaps = scanDislocations(loaded.map((item) => ({ ...item, kind: 'odds' as const })));
+  assert.equal(gaps.results.length, 1);
+  assert.equal(gaps.results[0].kind, 'odds');
+  assert.ok(Math.abs(gaps.results[0].z) > 2 && Math.abs(Math.abs(gaps.results[0].ratio) - 0.1) < 0.03, `venues pulled apart: ${gaps.results[0].ratio}`);
+  console.log(`ok  prediction-market odds: histories read, markets picked by topic, cross-venue gap of ${Math.abs(gaps.results[0].ratio * 100).toFixed(0)} points flagged`);
+}
+
+// 17. Quote changes: measured against the previous session, withheld when stale or implausible.
+{
+  const day = 86_400;
+  const bars = [100, 101, 102, 103, 104, 105, 106].map((close, i) => ({ time: 1_700_000_000 + i * day, close }));
+  const now = 1_700_000_000 + 7 * day;
+  // Session open: the last bar is the live price, so compare with the bar before it.
+  assert.ok(Math.abs(dailyChange(bars, 106, now).changePct! - (106 / 105 - 1) * 100) < 1e-9);
+  // Today's bar missing: the last bar is yesterday's close. This used to report a two-day change.
+  assert.ok(Math.abs(dailyChange(bars, 107, now).changePct! - (107 / 106 - 1) * 100) < 1e-9);
+  assert.ok(Math.abs(dailyChange(bars, 107, now).weekChangePct! - (107 / 102 - 1) * 100) < 1e-9);
+  // A thin contract whose last close is weeks old has no daily change to speak of.
+  assert.equal(dailyChange(bars, 107, now + 30 * day).changePct, null);
+  // An 80% one-day jump in a commodity is a bad print, not a move; a volatility index can do it.
+  const jump = dailyChange(bars, 190, now);
+  assert.equal(jump.changePct, null);
+  assert.equal(jump.suspect, true);
+  assert.ok(dailyChange(bars, 190, now, { volatile: true }).changePct! > 79);
+  console.log('ok  quotes: change against the previous session; stale and implausible changes withheld');
+}
+
+// 18. Point-in-time log: revisions are appended, not overwritten; passes are logged; thresholds use the revision time.
 {
   const quake = (magnitude: number, title: string): GeoJSON.Feature => ({
     type: 'Feature',
@@ -342,7 +615,7 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
   console.log('ok  event log: first sighting frozen, revisions appended with their own time, passes logged; volcano catalogue left out');
 }
 
-// 10. Hypotheses: held-out judging, costs, small-sample flags, attempt counting.
+// 19. Hypotheses: held-out judging, costs, small-sample flags, attempt counting.
 {
   const prices = randomWalk(1500, 77);
   const dayTime = (index: number) => Date.parse(`${prices[index].day}T12:00:00Z`);
