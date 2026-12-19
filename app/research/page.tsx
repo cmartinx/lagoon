@@ -14,6 +14,7 @@ import { SOURCE_LABELS, STREAMS, type StreamSource } from '@/lib/streams/catalog
 import { LAYER_LABELS } from '@/lib/research/labels';
 import { EventLogTab } from '@/app/research/EventLogTab';
 import { HypothesesTab } from '@/app/research/HypothesesTab';
+import { PaperTab } from '@/app/research/PaperTab';
 
 type StudyResponse = StudyResult & {
   instrument: { id: string; name: string; symbol: string };
@@ -198,7 +199,7 @@ export default function ResearchPage() {
   const [liveOnly, setLiveOnly] = useState(false);
   const [result, setResult] = useState<StudyResponse | null>(null);
   const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState<'events' | 'log' | 'hypotheses' | 'correlations' | 'dislocations' | 'prediction'>('events');
+  const [tab, setTab] = useState<'events' | 'log' | 'hypotheses' | 'paper' | 'correlations' | 'dislocations' | 'prediction'>('events');
 
   useEffect(() => {
     fetch('/api/research/summary')
@@ -314,6 +315,7 @@ export default function ResearchPage() {
           [
             ['events', 'Event studies', 'When this happened, what did that do?'],
             ['hypotheses', 'Hypotheses', 'Write an idea down, then try to break it.'],
+            ['paper', 'Paper trading', 'Follow a rule with pretend money and keep score.'],
             ['log', 'Event log', 'What Lagoon saw, and exactly when.'],
             ['correlations', 'Correlations', 'What moves together, and what moves first?'],
             ['dislocations', 'Dislocations', 'Which related prices have drifted apart?'],
@@ -328,6 +330,7 @@ export default function ResearchPage() {
       </nav>
 
       {tab === 'log' ? <EventLogTab /> : null}
+      {tab === 'paper' ? <PaperTab /> : null}
       {tab === 'hypotheses' ? <HypothesesTab eventTypes={eventTypes} pricedSymbols={pricedSymbols} /> : null}
       {tab === 'correlations' ? <CorrelationsTab /> : null}
       {tab === 'dislocations' ? <DislocationsTab /> : null}

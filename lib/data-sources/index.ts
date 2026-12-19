@@ -9,6 +9,7 @@ import { currencySource } from '@/lib/data-sources/currency';
 import { cyberThreatsSource } from '@/lib/data-sources/cyber-threats';
 import { faaSource } from '@/lib/data-sources/faa';
 import { gdacsSource } from '@/lib/data-sources/gdacs';
+import { chokepointNewsSource } from '@/lib/data-sources/chokepoint-news';
 import { gdeltSource } from '@/lib/data-sources/gdelt';
 import { internetOutagesSource } from '@/lib/data-sources/internet-outages';
 import { jammingSource } from '@/lib/data-sources/jamming';
@@ -31,6 +32,7 @@ export const defaultSources: DataSource[] = [
   usgsEarthquakesSource,
   nasaFirmsSource,
   gdeltSource,
+  chokepointNewsSource,
   rssFeedsSource,
   weatherAlertsSource,
   gdacsSource,

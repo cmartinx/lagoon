@@ -8,18 +8,28 @@ import { recordRecentSocial } from '@/lib/sentiment/live';
 // Without this, events are only captured when someone happens to be looking at the dashboard.
 
 const RECORD_EVERY_MS = 5 * 60_000;
-const SOURCES = ['usgs-earthquakes', 'acled', 'gdelt', 'gdacs', 'volcanoes', 'who', 'internet-outages'];
+const SOURCES = ['usgs-earthquakes', 'acled', 'gdelt', 'gdacs', 'volcanoes', 'who', 'internet-outages', 'chokepoint-news'];
 
 // Social sentiment is stored by finished day, so checking a few times a day is plenty.
 const SOCIAL_EVERY_MS = 3 * 60 * 60_000;
 
+// Paper trades fill and exit at daily closes, so an hourly look is plenty.
+const PAPER_EVERY_MS = 60 * 60_000;
+
 const state = globalThis as typeof globalThis & {
+  __lagoonPaper?: ReturnType<typeof setInterval>;
   __lagoonRecorder?: ReturnType<typeof setInterval>;
   __lagoonSocial?: ReturnType<typeof setInterval>;
 };
 
 function socialTick() {
   recordRecentSocial((line) => console.log(line)).catch((error) => console.log('[LAGOON] social recorder failed —', error));
+}
+
+function paperTickSafely() {
+  import('@/lib/paper/tick')
+    .then(({ paperTick }) => paperTick())
+    .catch((error) => console.log('[LAGOON] paper ledger pass failed —', error instanceof Error ? error.message : error));
 }
 
 async function tick() {
@@ -34,6 +44,13 @@ export function startBackgroundRecorder() {
   state.__lagoonRecorder.unref?.();
   setTimeout(() => void tick(), 15_000).unref?.();
   console.log('[LAGOON] recorder: capturing events, prices and public data streams every 5 minutes (set LAGOON_RECORDER=off to disable)');
+
+  if (process.env.LAGOON_PAPER !== 'off' && !state.__lagoonPaper) {
+    state.__lagoonPaper = setInterval(paperTickSafely, PAPER_EVERY_MS);
+    state.__lagoonPaper.unref?.();
+    setTimeout(paperTickSafely, 90_000).unref?.();
+    console.log('[LAGOON] paper ledger: checked hourly against settled daily closes (set LAGOON_PAPER=off to disable)');
+  }
 
   if (process.env.LAGOON_SOCIAL !== 'off' && !state.__lagoonSocial) {
     state.__lagoonSocial = setInterval(socialTick, SOCIAL_EVERY_MS);
