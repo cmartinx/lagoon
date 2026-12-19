@@ -39,7 +39,7 @@ interface PredictionMarket {
 }
 
 const MAJOR_QUAKE = 6;
-const GROUP_ORDER: InstrumentGroup[] = ['risk', 'energy', 'materials', 'agriculture', 'equities', 'crypto'];
+const GROUP_ORDER: InstrumentGroup[] = ['risk', 'fx', 'energy', 'materials', 'agriculture', 'equities', 'crypto'];
 const STREAM_ORDER: StreamGroup[] = ['rates', 'credit', 'liquidity', 'inventories'];
 
 // What is happening, and which markets, headlines and live feeds sit next to it.
