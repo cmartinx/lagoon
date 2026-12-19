@@ -136,8 +136,10 @@ export function CorrelationsTab() {
     <>
       <section className="research-controls">
         <p className="research-note is-inline">
-          Compares every series Lagoon holds with every other: daily price moves, and surprises in news coverage by
-          topic. It looks for things that move together and, more usefully, things that move first.
+          Compares every series Lagoon holds with every other: daily price moves, surprises in news coverage by topic,
+          and social posting volume and tone by topic. It looks for things that move together and, more usefully,
+          things that move first. Social days run midnight to midnight UTC, past the market close, so treat a same-day
+          match with social data as unusable.
         </p>
         <button type="button" onClick={run} disabled={running}>
           {running ? 'Scanning…' : 'Scan everything'}

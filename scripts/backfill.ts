@@ -9,6 +9,10 @@
 //   - Daily news coverage for each topic in lib/research/topics.ts, from the GDELT DOC API (free, no
 //     key). GDELT decides how far back it will answer; the script reports the span it actually got.
 //     Skip with --no-news.
+//   - Social sentiment (opt in with --social): daily posting volume and tone per topic, from Bluesky by
+//     default (free). --social-days=90 sets how far back (Bluesky only exists from 2023, and is thin
+//     before late 2024). --social-provider=x uses X instead, which needs X_BEARER_TOKEN and costs money.
+//     --only=social skips everything else. About 20 minutes for 90 days of Bluesky.
 //
 // Everything loaded here is flagged as backfilled. Lagoon did not see these events live, so their
 // "first seen" time is an estimate: the reported event time plus an assumed publication delay.
@@ -18,9 +22,15 @@ import { closeDb, dbPath } from '@/lib/research/db';
 import { insertEvents, upsertDailyPrices, upsertSeries, type EventRow } from '@/lib/research/recorder';
 import { NEWS_TOPICS, topicSeriesName } from '@/lib/research/topics';
 import { loadSummary } from '@/lib/research/queries';
+import { backfillSocial, type SocialBackfillResult } from '@/lib/sentiment/backfill';
 
 const yearsArg = process.argv.find((arg) => arg.startsWith('--years='));
 const YEARS = Math.min(25, Math.max(1, Number(yearsArg?.split('=')[1] ?? 5) || 5));
+const argValue = (name: string) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1];
+const ONLY_SOCIAL = argValue('only') === 'social';
+const SOCIAL = ONLY_SOCIAL || process.argv.includes('--social');
+const SOCIAL_DAYS = Math.min(1100, Math.max(1, Number(argValue('social-days') ?? 90) || 90));
+const SOCIAL_PROVIDER = argValue('social-provider') ?? 'bluesky';
 const MIN_MAGNITUDE = 5.5;
 // USGS usually publishes a reviewed location within tens of minutes; assume half an hour.
 const ASSUMED_PUBLICATION_DELAY_MS = 30 * 60_000;
@@ -187,25 +197,45 @@ async function backfillNews(): Promise<{ ok: string[]; failed: string[] }> {
 async function main() {
   console.log(`Lagoon backfill: ${YEARS} year${YEARS === 1 ? '' : 's'} into ${dbPath()}\n`);
 
-  console.log('Earthquakes (USGS, magnitude 5.5+):');
-  const quakes = await backfillEarthquakes();
-
-  console.log('\nDaily prices (Yahoo Finance):');
-  const prices = await backfillPrices();
-
+  let quakes = 0;
+  let prices: { ok: string[]; failed: string[] } = { ok: [], failed: [] };
   let news: { ok: string[]; failed: string[] } | null = null;
-  if (!process.argv.includes('--no-news')) {
-    console.log('\nNews coverage by topic (GDELT; about six seconds per topic):');
-    news = await backfillNews();
+  let social: SocialBackfillResult | null = null;
+
+  if (!ONLY_SOCIAL) {
+    console.log('Earthquakes (USGS, magnitude 5.5+):');
+    quakes = await backfillEarthquakes();
+
+    console.log('\nDaily prices (Yahoo Finance):');
+    prices = await backfillPrices();
+
+    if (!process.argv.includes('--no-news')) {
+      console.log('\nNews coverage by topic (GDELT; about six seconds per topic):');
+      news = await backfillNews();
+    }
+  }
+
+  if (SOCIAL) {
+    console.log(`\nSocial sentiment by topic (${SOCIAL_PROVIDER}, last ${SOCIAL_DAYS} days):`);
+    try {
+      social = await backfillSocial(SOCIAL_PROVIDER, SOCIAL_DAYS);
+    } catch (error) {
+      console.log(`  FAILED (${error instanceof Error ? error.message : error})`);
+    }
   }
 
   const summary = loadSummary();
   console.log('\nDone.');
   console.log(`  ${quakes} new earthquakes; store now holds ${summary.layers.reduce((total, row) => total + row.count, 0)} events.`);
-  console.log(`  Prices loaded for ${prices.ok.length} of ${INSTRUMENTS.length} instruments.`);
+  if (!ONLY_SOCIAL) console.log(`  Prices loaded for ${prices.ok.length} of ${INSTRUMENTS.length} instruments.`);
   if (prices.failed.length > 0) console.log(`  No prices for: ${prices.failed.join(', ')}`);
   if (news) console.log(`  News coverage loaded for ${news.ok.length} of ${NEWS_TOPICS.length} topics.`);
   if (news && news.failed.length > 0) console.log(`  No coverage for: ${news.failed.join(', ')}`);
+  if (social) {
+    console.log(`  ${social.provider}: ${social.ok.length} topics loaded, tone on ${social.daysWithTone} topic-days, volume on ${social.daysWithVolume}.`);
+    if (social.daysCapped > 0) console.log(`  ${social.daysCapped} topic-days hit the sample cap with no total from the network, so no volume was stored for them.`);
+    if (social.failed.length > 0) console.log(`  No social data for: ${social.failed.map((row) => row.topic).join(', ')}`);
+  }
   console.log('\nOpen /research in Lagoon to run a study.');
   closeDb();
 }

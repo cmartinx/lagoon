@@ -8,7 +8,7 @@ export interface DailyPoint {
   value: number;
 }
 
-export type SeriesKind = 'price' | 'attention';
+export type SeriesKind = 'price' | 'attention' | 'sentiment';
 
 export interface NamedSeries {
   id: string;
@@ -45,7 +45,8 @@ const ATTENTION_WINDOW = 20;
 const MIN_OVERLAP = 120;
 
 // Prices become daily log returns. Attention becomes a "surprise": today's level against its own recent
-// average, so a topic that is always in the news does not look permanently elevated.
+// average, so a topic that is always in the news does not look permanently elevated. Sentiment (a tone
+// from -1 to +1) gets the same treatment without the log: today's tone against its recent average.
 export function transform(series: NamedSeries): Map<string, number> {
   const points = [...series.points].filter((point) => Number.isFinite(point.value)).sort((a, b) => a.day.localeCompare(b.day));
   const out = new Map<string, number>();
@@ -57,7 +58,8 @@ export function transform(series: NamedSeries): Map<string, number> {
     return out;
   }
 
-  const logs = points.map((point) => Math.log(Math.max(point.value, 0) + 1e-9));
+  const logs =
+    series.kind === 'sentiment' ? points.map((point) => point.value) : points.map((point) => Math.log(Math.max(point.value, 0) + 1e-9));
   for (let i = ATTENTION_WINDOW; i < points.length; i += 1) {
     let total = 0;
     for (let j = i - ATTENTION_WINDOW; j < i; j += 1) total += logs[j];
