@@ -21,6 +21,8 @@ const RECORDED_LAYERS = new Set([
 ]);
 
 const CONFLICT_LAYERS = new Set(['conflicts', 'gdelt-conflict', 'gdelt-unrest']);
+// Readings that feed chokepoint status without being events themselves.
+const STATUS_LAYERS = new Set([...CONFLICT_LAYERS, 'chokepoint-news']);
 const MIN_RECORDED_MAGNITUDE = 4.5;
 
 export interface EventRow {
@@ -174,6 +176,8 @@ export function insertEvents(rows: EventRow[]): number {
 // from the full picture whenever any one conflict source refreshes.
 const latestConflictFeatures = new Map<string, GeoJSON.Feature[]>();
 
+const LEVEL_RANK: Record<string, number> = { calm: 0, watch: 1, disrupted: 2 };
+
 function recordChokepointChanges(now: number) {
   const db = getDb();
   const all = [...latestConflictFeatures.values()].flat();
@@ -184,6 +188,10 @@ function recordChokepointChanges(now: number) {
     const previous = last.get(status.chokepoint.id) as { level: string } | undefined;
     // Store transitions only, so the table reads as a history of status changes.
     if (previous?.level === status.level) continue;
+    // A fresh process hears from its sources one at a time. Until the news reading is in, a lower level
+    // may only mean "not heard yet", and logging it would turn every restart into a false all-clear
+    // followed by a false alarm.
+    if (previous && LEVEL_RANK[status.level] < LEVEL_RANK[previous.level] && !latestConflictFeatures.has('chokepoint-news')) continue;
     if (!previous && status.level === 'calm') continue;
     insert.run(status.chokepoint.id, status.level, status.score, now);
   }
@@ -199,7 +207,7 @@ export function recordSourceResult(sourceId: string, features: GeoJSON.Feature[]
     .prepare('INSERT INTO ingest_log (source, at, seen, recorded, added, revised) VALUES (?, ?, ?, ?, ?, ?)')
     .run(sourceId, now, features.length, rows.length, added, revised);
 
-  const conflictFeatures = features.filter((feature) => CONFLICT_LAYERS.has(String(feature.properties?.layerId ?? '')));
+  const conflictFeatures = features.filter((feature) => STATUS_LAYERS.has(String(feature.properties?.layerId ?? '')));
   if (conflictFeatures.length > 0) {
     latestConflictFeatures.set(sourceId, conflictFeatures);
     recordChokepointChanges(now);

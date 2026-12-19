@@ -8,7 +8,13 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test:research": "tsx scripts/test-research.ts",
-    "backfill": "tsx scripts/backfill.ts"
+    "backfill": "tsx scripts/backfill.ts",
+    "backfill:social": "tsx scripts/backfill.ts --only=social",
+    "test:sentiment": "tsx scripts/test-sentiment.ts",
+    "test:paper": "tsx scripts/test-paper.ts",
+    "paper": "tsx scripts/paper.ts",
+    "arb": "tsx scripts/arb.ts",
+    "test:arb": "tsx scripts/test-arb.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",

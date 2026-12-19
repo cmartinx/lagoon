@@ -98,6 +98,82 @@ const SCHEMA = `
   );
   CREATE INDEX IF NOT EXISTS hypothesis_runs_h ON hypothesis_runs (hypothesis_id, ran_at);
 
+  -- ── Paper trading. Nothing here is a real order: no broker is involved and no money moves. ──
+  CREATE TABLE IF NOT EXISTS paper_account (
+    id                INTEGER PRIMARY KEY CHECK (id = 1),
+    opened_at         INTEGER NOT NULL,
+    starting_capital  REAL NOT NULL,
+    trade_notional    REAL NOT NULL     -- dollars put on each rule-driven trade
+  );
+
+  -- A hypothesis starts paper trading at enrolled_at. Only events first known after that moment trade.
+  CREATE TABLE IF NOT EXISTS paper_enrollments (
+    hypothesis_id  TEXT PRIMARY KEY,
+    enrolled_at    INTEGER NOT NULL,
+    ended_at       INTEGER
+  );
+
+  -- Current state of each paper trade. The history of how it got there is in paper_ledger.
+  CREATE TABLE IF NOT EXISTS paper_trades (
+    id                  TEXT PRIMARY KEY,
+    source              TEXT NOT NULL,      -- hypothesis | manual
+    hypothesis_id       TEXT,
+    event_id            TEXT,
+    title               TEXT NOT NULL,
+    instrument          TEXT NOT NULL,
+    symbol              TEXT NOT NULL,
+    direction           TEXT NOT NULL,      -- long | short
+    notional            REAL NOT NULL,
+    cost_bps            REAL NOT NULL,      -- round trip; half is charged at entry, half at exit
+    horizon_days        INTEGER,            -- trading days held; NULL = until closed by hand
+    signal_at           INTEGER NOT NULL,   -- when the reason to trade was known
+    status              TEXT NOT NULL,      -- pending | open | closed | skipped | cancelled
+    entry_day           TEXT,
+    entry_price         REAL,
+    close_requested_at  INTEGER,
+    exit_day            TEXT,
+    exit_price          REAL,
+    pnl                 REAL,               -- realized, after costs
+    reason              TEXT NOT NULL DEFAULT '',
+    UNIQUE (hypothesis_id, event_id)
+  );
+  CREATE INDEX IF NOT EXISTS paper_trades_status ON paper_trades (status);
+
+  -- Append-only. Rows are never updated or deleted; equity is the sum of amount plus open positions.
+  CREATE TABLE IF NOT EXISTS paper_ledger (
+    id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    at        INTEGER NOT NULL,             -- when the row was written
+    day       TEXT,                         -- the daily close it was priced at, if any
+    trade_id  TEXT,
+    kind      TEXT NOT NULL,                -- deposit | enroll | unenroll | signal | entry | exit | skip | cancel | close-request
+    amount    REAL NOT NULL DEFAULT 0,
+    detail    TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS paper_ledger_trade ON paper_ledger (trade_id);
+
+  -- Equity at each pass, for the curve.
+  CREATE TABLE IF NOT EXISTS paper_marks (
+    day          TEXT PRIMARY KEY,
+    at           INTEGER NOT NULL,
+    equity       REAL NOT NULL,
+    realized     REAL NOT NULL,
+    unrealized   REAL NOT NULL,
+    exposure     REAL NOT NULL,
+    open_trades  INTEGER NOT NULL
+  );
+
+  -- One row per pass of the paper engine, so days it did not run are visible.
+  CREATE TABLE IF NOT EXISTS paper_ticks (
+    id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    at             INTEGER NOT NULL,
+    signals        INTEGER NOT NULL,
+    entries        INTEGER NOT NULL,
+    exits          INTEGER NOT NULL,
+    skipped        INTEGER NOT NULL,
+    prices_ok      INTEGER NOT NULL,
+    prices_failed  TEXT NOT NULL DEFAULT ''
+  );
+
   CREATE TABLE IF NOT EXISTS price_ticks (
     symbol  TEXT NOT NULL,
     at      INTEGER NOT NULL,

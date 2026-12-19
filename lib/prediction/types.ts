@@ -13,6 +13,16 @@ export interface PredictionMarket {
   liquidity: number | null;
   closesAt: number | null;
   url?: string;
+  historyKey?: string; // what the venue's price-history endpoint needs besides the id
+  // What the arbitrage tracker needs on top of the price: size at the quote, the venue's own fee terms
+  // and the text that says how the question resolves.
+  yesBidSize?: number | null; // contracts wanted at the best YES bid (the size a NO buyer can take)
+  yesAskSize?: number | null; // contracts offered at the best YES ask
+  feeRate?: number | null; // Polymarket: the market's own taker rate. Null = the venue did not say.
+  feeExponent?: number | null;
+  seriesTicker?: string; // Kalshi: the series, which is what its fee multiplier hangs off
+  rules?: string;
+  resolutionSource?: string;
 }
 
 export function mid(market: PredictionMarket): number | null {

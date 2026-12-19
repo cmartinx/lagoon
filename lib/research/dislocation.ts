@@ -4,11 +4,16 @@ import { pearson } from '@/lib/research/correlation';
 // Relative-value dislocations: two instruments that normally move together, whose price ratio is now
 // far from its own recent norm. This is NOT arbitrage in the strict sense. Nothing forces the gap to
 // close, it can widen, and the relationship itself can break for good.
+//
+// Yields and credit spreads are compared with each other too, but as a difference in percentage
+// points rather than a ratio: a ratio of two rates near zero is meaningless. Prediction-market odds
+// pair the same way (stored as 0 to 1), which is how the same question on two venues shows up.
 
 export interface PricedSeries {
   id: string;
   label: string;
   points: DailyPoint[];
+  kind?: 'price' | 'rate' | 'odds';
 }
 
 export interface Dislocation {
@@ -17,8 +22,10 @@ export interface Dislocation {
   aLabel: string;
   bLabel: string;
   correlation: number; // of daily returns, whole history
-  z: number; // today's log ratio, in standard deviations from its trailing average
-  ratio: number;
+  measure: 'ratio' | 'spread'; // spread = a minus b, in the series' own units
+  kind: 'price' | 'rate' | 'odds';
+  z: number; // today's log ratio (or spread), in standard deviations from its trailing average
+  ratio: number; // the ratio, or the spread when measure is 'spread'
   usualRatio: number;
   days: number;
   // History of the same signal: past times the gap first reached this size, and what happened next.
@@ -46,13 +53,17 @@ function rollingZ(logRatio: number[]): Array<number | null> {
 }
 
 export function analysePair(a: PricedSeries, b: PricedSeries, threshold: number): Dislocation | null {
+  const kind = a.kind ?? 'price';
+  // A price against a yield has no natural ratio or spread.
+  if (kind !== (b.kind ?? 'price')) return null;
+  const spread = kind !== 'price';
   const bByDay = new Map(b.points.map((point) => [point.day, point.value]));
   const days: string[] = [];
   const pa: number[] = [];
   const pb: number[] = [];
   for (const point of [...a.points].sort((x, y) => x.day.localeCompare(y.day))) {
     const other = bByDay.get(point.day);
-    if (other !== undefined && other > 0 && point.value > 0) {
+    if (other !== undefined && (spread || (other > 0 && point.value > 0))) {
       days.push(point.day);
       pa.push(point.value);
       pb.push(other);
@@ -63,11 +74,12 @@ export function analysePair(a: PricedSeries, b: PricedSeries, threshold: number)
   const ra: number[] = [];
   const rb: number[] = [];
   for (let i = 1; i < days.length; i += 1) {
-    ra.push(Math.log(pa[i] / pa[i - 1]));
-    rb.push(Math.log(pb[i] / pb[i - 1]));
+    ra.push(spread ? pa[i] - pa[i - 1] : Math.log(pa[i] / pa[i - 1]));
+    rb.push(spread ? pb[i] - pb[i - 1] : Math.log(pb[i] / pb[i - 1]));
   }
 
-  const logRatio = pa.map((value, index) => Math.log(value / pb[index]));
+  // The quantity whose drift is measured. Named for the price case; for rates it is the plain spread.
+  const logRatio = pa.map((value, index) => (spread ? value - pb[index] : Math.log(value / pb[index])));
   const z = rollingZ(logRatio);
   const latest = z[z.length - 1];
   if (latest === null) return null;
@@ -95,9 +107,11 @@ export function analysePair(a: PricedSeries, b: PricedSeries, threshold: number)
     aLabel: a.label,
     bLabel: b.label,
     correlation: pearson(ra, rb),
+    measure: spread ? 'spread' : 'ratio',
+    kind,
     z: latest,
-    ratio: pa[pa.length - 1] / pb[pb.length - 1],
-    usualRatio: Math.exp(total / WINDOW),
+    ratio: spread ? pa[pa.length - 1] - pb[pb.length - 1] : pa[pa.length - 1] / pb[pb.length - 1],
+    usualRatio: spread ? total / WINDOW : Math.exp(total / WINDOW),
     days: days.length,
     episodes,
     narrowedShare: episodes > 0 ? narrowed / episodes : null,
@@ -120,6 +134,7 @@ export function scanDislocations(series: PricedSeries[], options: { minCorrelati
 
   for (let i = 0; i < series.length; i += 1) {
     for (let j = i + 1; j < series.length; j += 1) {
+      if ((series[i].kind ?? 'price') !== (series[j].kind ?? 'price')) continue;
       pairsTested += 1;
       const result = analysePair(series[i], series[j], threshold);
       // Only pairs that genuinely move together are candidates; a stretched ratio between unrelated things means nothing.
