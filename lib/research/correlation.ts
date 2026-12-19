@@ -8,13 +8,21 @@ export interface DailyPoint {
   value: number;
 }
 
-export type SeriesKind = 'price' | 'attention';
+// price:     a traded price or index; compared as daily log returns.
+// rate:      a market yield or spread in percent, which can sit at or below zero; compared as daily changes.
+// attention: news coverage; compared as a surprise against its own recent average.
+// report:    a published figure such as weekly positioning; compared as the change from the previous
+//            report, on the day it was published.
+// odds:      a prediction market's probability, 0 to 1; compared as daily changes, like a rate.
+export type SeriesKind = 'price' | 'rate' | 'attention' | 'report' | 'odds';
 
 export interface NamedSeries {
   id: string;
   label: string;
   kind: SeriesKind;
   points: DailyPoint[];
+  continuous?: boolean; // trades at weekends too; read on the shared trading calendar
+  derived?: boolean; // computed from other series in the scan
 }
 
 export interface CorrelationRow {
@@ -22,6 +30,8 @@ export interface CorrelationRow {
   b: string;
   aLabel: string;
   bLabel: string;
+  aKind: SeriesKind;
+  bKind: SeriesKind;
   lag: number; // trading days by which a leads b; 0 = same day
   r: number;
   n: number;
@@ -44,8 +54,9 @@ export interface ScanResult {
 const ATTENTION_WINDOW = 20;
 const MIN_OVERLAP = 120;
 
-// Prices become daily log returns. Attention becomes a "surprise": today's level against its own recent
-// average, so a topic that is always in the news does not look permanently elevated.
+// Prices become daily log returns; rates and reports become plain changes. Attention becomes a
+// "surprise": today's level against its own recent average, so a topic that is always in the news does
+// not look permanently elevated.
 export function transform(series: NamedSeries): Map<string, number> {
   const points = [...series.points].filter((point) => Number.isFinite(point.value)).sort((a, b) => a.day.localeCompare(b.day));
   const out = new Map<string, number>();
@@ -54,6 +65,11 @@ export function transform(series: NamedSeries): Map<string, number> {
     for (let i = 1; i < points.length; i += 1) {
       if (points[i].value > 0 && points[i - 1].value > 0) out.set(points[i].day, Math.log(points[i].value / points[i - 1].value));
     }
+    return out;
+  }
+
+  if (series.kind === 'rate' || series.kind === 'report' || series.kind === 'odds') {
+    for (let i = 1; i < points.length; i += 1) out.set(points[i].day, points[i].value - points[i - 1].value);
     return out;
   }
 
@@ -137,10 +153,47 @@ function alignedPairs(days: string[], a: Map<string, number>, b: Map<string, num
   return { x, y };
 }
 
+// The shared calendar: every day on which an exchange-traded price has a close. Attention exists at
+// weekends too, and so does crypto, but most markets can only respond on a trading day.
+export function tradingCalendar(input: NamedSeries[]): string[] {
+  const days = new Set<string>();
+  for (const item of input) {
+    if (item.kind === 'price' && !item.continuous) for (const point of item.points) days.add(point.day);
+  }
+  return [...days].sort();
+}
+
+// Puts a series on the shared calendar before it is differenced. Without this, a weekend crypto close
+// would make Monday's return a one-day move while everything else spans Friday to Monday, and a report
+// published on a market holiday would be dropped.
+export function alignToCalendar(item: NamedSeries, calendar: string[]): NamedSeries {
+  if (calendar.length === 0 || item.kind === 'attention' || (item.kind === 'price' && !item.continuous)) return item;
+
+  if (item.kind === 'report') {
+    // Roll each publication forward to the first trading day on or after it; the latest one wins a tie.
+    const byDay = new Map<string, number>();
+    for (const point of [...item.points].sort((a, b) => a.day.localeCompare(b.day))) {
+      let low = 0;
+      let high = calendar.length;
+      while (low < high) {
+        const mid = (low + high) >> 1;
+        if (calendar[mid] < point.day) low = mid + 1;
+        else high = mid;
+      }
+      if (low < calendar.length) byDay.set(calendar[low], point.value);
+    }
+    return { ...item, points: [...byDay.entries()].map(([day, value]) => ({ day, value })) };
+  }
+
+  const open = new Set(calendar);
+  return { ...item, points: item.points.filter((point) => open.has(point.day)) };
+}
+
 export interface ScanOptions {
   maxLag?: number;
   maxQ?: number;
   limit?: number;
+  focus?: SeriesKind; // list only relationships involving this kind; the correction still counts every test
 }
 
 export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}): ScanResult {
@@ -149,16 +202,12 @@ export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}
   const limit = options.limit ?? 40;
   const warnings: string[] = [];
 
+  const calendar = tradingCalendar(input);
   const series = input
-    .map((item) => ({ item, values: transform(item) }))
+    .map((item) => ({ item, values: transform(alignToCalendar(item, calendar)) }))
     .filter((entry) => entry.values.size >= MIN_OVERLAP);
 
-  // A shared calendar: every day on which any price traded. Attention exists on weekends too, but a
-  // market can only respond on a trading day.
-  const daySet = new Set<string>();
-  for (const entry of series) {
-    if (entry.item.kind === 'price') for (const day of entry.values.keys()) daySet.add(day);
-  }
+  const daySet = new Set<string>(calendar);
   if (daySet.size === 0) for (const entry of series) for (const day of entry.values.keys()) daySet.add(day);
   const days = [...daySet].sort();
 
@@ -168,17 +217,21 @@ export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}
       if (i === j) continue;
       const a = series[i];
       const b = series[j];
+      // A curve spread against one of its own legs is arithmetic, not a finding.
+      if (a.item.kind === 'rate' && b.item.kind === 'rate' && (a.item.derived || b.item.derived)) continue;
       // Same-day pairs are symmetric, so test each once. Lagged pairs are directional.
       for (let lag = j > i ? 0 : 1; lag <= maxLag; lag += 1) {
-        // "A topic's coverage predicts another topic's coverage" is not a market relationship.
-        if (lag > 0 && b.item.kind !== 'price') continue;
+        // Only something tradable can be the thing that responds: "coverage predicts coverage" or
+        // "prices predict next week's positioning report" is not a relationship anyone can act on.
+        if (lag > 0 && b.item.kind !== 'price' && b.item.kind !== 'rate' && b.item.kind !== 'odds') continue;
         const { x, y } = alignedPairs(days, a.values, b.values, lag);
         if (x.length < MIN_OVERLAP) continue;
 
         const r = pearson(x, y);
         // Series that trend from one day to the next carry less independent information than their length suggests.
         const persistence = lagOneAutocorrelation(x) * lagOneAutocorrelation(y);
-        const effectiveN = Math.max(4, (x.length * (1 - persistence)) / (1 + persistence));
+        // Never credit more evidence than there are days: two series that each zigzag would otherwise count for more.
+        const effectiveN = Math.min(x.length, Math.max(4, (x.length * (1 - persistence)) / (1 + persistence)));
 
         const half = Math.floor(x.length / 2);
         const rFirstHalf = pearson(x.slice(0, half), y.slice(0, half));
@@ -189,6 +242,8 @@ export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}
           b: b.item.id,
           aLabel: a.item.label,
           bLabel: b.item.label,
+          aKind: a.item.kind,
+          bKind: b.item.kind,
           lag,
           r,
           n: x.length,
@@ -207,7 +262,8 @@ export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}
     row.q = q[index];
   });
 
-  const survives = (row: CorrelationRow) => row.q <= maxQ && row.stable;
+  const inFocus = (row: CorrelationRow) => !options.focus || row.aKind === options.focus || row.bKind === options.focus;
+  const survives = (row: CorrelationRow) => row.q <= maxQ && row.stable && inFocus(row);
   const byStrength = (x: CorrelationRow, y: CorrelationRow) => Math.abs(y.r) - Math.abs(x.r);
 
   const leads = rows.filter((row) => row.lag > 0 && survives(row)).sort(byStrength).slice(0, limit);
@@ -227,10 +283,10 @@ export function scanCorrelations(input: NamedSeries[], options: ScanOptions = {}
 }
 
 // The full lead/lag profile for one pair, for charting.
-export function lagProfile(a: NamedSeries, b: NamedSeries, maxLag = 10): Array<{ lag: number; r: number; n: number }> {
-  const av = transform(a);
-  const bv = transform(b);
-  const days = [...new Set([...av.keys(), ...bv.keys()])].sort();
+export function lagProfile(a: NamedSeries, b: NamedSeries, maxLag = 10, calendar: string[] = []): Array<{ lag: number; r: number; n: number }> {
+  const av = transform(alignToCalendar(a, calendar));
+  const bv = transform(alignToCalendar(b, calendar));
+  const days = calendar.length > 0 ? calendar : [...new Set([...av.keys(), ...bv.keys()])].sort();
   const out: Array<{ lag: number; r: number; n: number }> = [];
   for (let lag = -maxLag; lag <= maxLag; lag += 1) {
     const { x, y } = lag >= 0 ? alignedPairs(days, av, bv, lag) : alignedPairs(days, bv, av, -lag);
