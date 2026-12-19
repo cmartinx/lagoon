@@ -5,6 +5,7 @@ import { MIN_SCORE, scoreCamera, scoreEvent, scoreHeadline, type CameraItem, typ
 import { fetchDailyCloses } from '@/lib/markets/history';
 import { INSTRUMENT_BY_ID } from '@/lib/markets/instruments';
 import { fetchOddsHistory, type OddsPoint } from '@/lib/prediction/history';
+import { twinsFor } from '@/lib/prediction/arb';
 import { matchMarkets } from '@/lib/prediction/match';
 import { mid, type PredictionMarket, type Venue } from '@/lib/prediction/types';
 import { listSeries, loadPrices, loadSeries } from '@/lib/research/queries';
@@ -32,6 +33,8 @@ export interface LinkedSeries extends Scored {
 export interface Twin {
   market: PredictionMarket;
   similarity: number;
+  // True when the pair comes from the arbitrage tracker's rule-checked table.
+  checked: boolean;
   cautions: string[];
 }
 
@@ -171,17 +174,42 @@ async function linkSeries(profile: ContractProfile): Promise<LinkedSeries[]> {
   return [...out.values()].sort((a, b) => b.score - a.score).slice(0, 14);
 }
 
-// The same question on other venues, by wording. The arbitrage tracker verifies pairs against both
-// venues' rules; until its table is available here, every twin is a candidate to check by hand.
+// The same question on other venues. Pairs the arbitrage tracker has checked against both venues' rules
+// come first and say what the check found; failing that, a match on wording alone, labelled as such.
 async function findTwins(market: PredictionMarket): Promise<Twin[]> {
   const catalog = await loadCatalog().catch(() => null);
-  if (!catalog) return [];
+  const live = new Map((catalog?.markets ?? []).map((item) => [`${item.venue}:${item.id}`, item]));
+  const out: Twin[] = [];
+
+  try {
+    for (const twin of twinsFor(market.venue, market.id).slice(0, 3)) {
+      const other = live.get(`${twin.venue}:${twin.marketId}`) ?? (await loadContract(twin.venue, twin.marketId).then((detail) => detail.market).catch(() => null));
+      if (!other) continue;
+      out.push({
+        market: other,
+        similarity: 1,
+        checked: true,
+        cautions: [
+          twin.safe
+            ? twin.verified
+              ? 'The arbitrage tracker checked both venues’ rules and treats these as the same bet in at least one direction.'
+              : 'Paired by the arbitrage tracker. Its automatic rule check passed, but nobody has confirmed it.'
+            : 'Paired by the arbitrage tracker, but its rule check says these are NOT the same bet.',
+        ],
+      });
+    }
+  } catch {
+    // The tracker's table is optional; fall through to wording.
+  }
+  if (out.length > 0 || !catalog) return out;
+
   const others = catalog.markets.filter((item) => item.venue !== market.venue);
   if (others.length === 0) return [];
   const pairs = market.venue === 'polymarket' ? matchMarkets([market], others, { minSimilarity: 0.5, limit: 3 }) : matchMarkets(others, [market], { minSimilarity: 0.5, limit: 3 });
   return pairs.map((pair) => ({
     market: market.venue === 'polymarket' ? pair.kalshi : pair.polymarket,
     similarity: pair.similarity,
+    checked: false,
     cautions: ['Matched on wording only. Read both venues’ rules before treating these as the same bet.', ...pair.cautions],
   }));
 }

@@ -20,19 +20,36 @@ export interface AffectedContract {
   reasons: Reason[];
   // False when the rules could not be read, so the score rests on the question alone.
   rulesRead: boolean;
+  // Other contracts in the same ladder (same question at other strikes or dates) that scored as well.
+  siblings: number;
 }
 
+// Cleared whenever the list is re-read, so a contract whose wording changed is read again.
+let profilesFor = '';
 const profiles = new Map<string, ContractProfile>();
 
 function titleProfile(market: PredictionMarket): ContractProfile {
   const key = `${market.venue}:${market.id}`;
   let profile = profiles.get(key);
   if (!profile) {
-    profile = buildProfile({ question: market.title, closesAt: market.closesAt });
+    // The arbitrage tracker's readers carry each market's rules; use them when present.
+    profile = buildProfile({ question: market.title, rules: market.rules, closesAt: market.closesAt });
     profiles.set(key, profile);
     if (profiles.size > 120_000) profiles.clear();
   }
   return profile;
+}
+
+// Two contracts are rungs of one ladder when their wording differs only in numbers and dates.
+function family(title: string): string {
+  return title
+    .toLowerCase()
+    .split(' — ')[0]
+    .replace(/\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sep|sept|oct|nov|dec)\b/g, '#')
+    .replace(/[≤≥<>]|\b(more than|at least|less than|fewer than|exactly)\b/g, '')
+    .replace(/[\d.,$%]+/g, '#')
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 export interface AffectedResult {
@@ -45,6 +62,10 @@ export async function contractsForEvent(event: EventItem, options: { limit?: num
   const now = options.now ?? Date.now();
   const limit = options.limit ?? 8;
   const catalog = await loadCatalog();
+  if (profilesFor !== catalog.version) {
+    profiles.clear();
+    profilesFor = catalog.version;
+  }
 
   const score = (profile: ContractProfile) => {
     // A news item is scored as a headline when it has no better identity than its words.
@@ -65,10 +86,10 @@ export async function contractsForEvent(event: EventItem, options: { limit?: num
 
   const contracts: AffectedContract[] = [];
   await Promise.all(
-    first.slice(0, Math.max(limit * 2, 12)).map(async ({ market }) => {
+    first.slice(0, Math.max(limit * 6, 48)).map(async ({ market }) => {
       let profile = titleProfile(market);
-      let rulesRead = false;
-      try {
+      let rulesRead = Boolean(market.rules);
+      if (!rulesRead) try {
         const detail = await loadContract(market.venue, market.id);
         if (detail.rules) {
           profile = buildProfile({ question: market.title, rules: detail.rules, opensAt: detail.opensAt, closesAt: market.closesAt });
@@ -91,10 +112,21 @@ export async function contractsForEvent(event: EventItem, options: { limit?: num
         tier: scored.tier,
         reasons: scored.reasons,
         rulesRead,
+        siblings: 0,
       });
     }),
   );
 
   contracts.sort((a, b) => b.score - a.score || b.volume24h - a.volume24h);
-  return { contracts: contracts.slice(0, limit), scanned: catalog.markets.length, errors: catalog.errors };
+
+  // Venues list one question as a ladder of strikes or dates. Show the busiest rung of each ladder once.
+  const families = new Map<string, AffectedContract>();
+  for (const contract of contracts) {
+    const key = `${contract.venue}:${family(contract.title)}`;
+    const head = families.get(key);
+    if (head) head.siblings += 1;
+    else families.set(key, contract);
+  }
+  const grouped = [...families.values()];
+  return { contracts: grouped.slice(0, limit), scanned: catalog.markets.length, errors: [...catalog.errors, ...catalog.loading.map((venue) => `${venue} is still being read; its contracts are not in this answer yet.`)] };
 }

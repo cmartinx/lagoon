@@ -58,6 +58,17 @@ interface Row {
   reasons: ContractIntel['events'][number]['reasons'];
 }
 
+// Kalshi's titles arrive as "event — question — outcome". The question is the headline; the outcome
+// (the strike or the named side) goes beneath it.
+function splitTitle(title: string, group?: string): { headline: string; outcome: string | null } {
+  const parts = title.split(' — ').map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return { headline: title, outcome: null };
+  const questions = parts.filter((part) => part.endsWith('?') && part !== group);
+  const headline = questions.sort((a, b) => b.length - a.length)[0] ?? parts[0];
+  const outcome = parts.filter((part) => part !== headline && part !== group && !headline.includes(part)).pop() ?? null;
+  return { headline, outcome };
+}
+
 // The venue's rules with the resolution test picked out, so the reader can see what the linker read.
 function Rules({ rules, criterion }: { rules: string; criterion: string }) {
   const [open, setOpen] = useState(false);
@@ -160,6 +171,7 @@ export default function ContractPage() {
 
   const { contract, profile } = data;
   const { market } = contract;
+  const { headline, outcome } = splitTitle(market.title, contract.group);
   const shown = rows.filter((row) => kind === 'all' || row.kind === kind);
   const counts = { event: data.events.length, news: data.headlines.length };
   const onTest = rows.filter((row) => row.tier === 'criterion').length;
@@ -182,9 +194,10 @@ export default function ContractPage() {
         <div className="cx-hero-main">
           <div className="cx-hero-tags">
             <span className={`cx-venue is-${market.venue}`}>{data.venueName}</span>
-            {contract.group && contract.group !== market.title ? <span className="cx-group">{contract.group}</span> : null}
+            {contract.group && contract.group !== headline ? <span className="cx-group">{contract.group}</span> : null}
           </div>
-          <h1>{market.title}</h1>
+          <h1>{headline}</h1>
+          {outcome ? <p className="cx-outcome">YES means: {outcome}</p> : null}
           <div className="cx-hero-meta">
             <span>{until(market.closesAt)}</span>
             {market.closesAt ? <span>{new Date(market.closesAt).toISOString().slice(0, 10)}</span> : null}
@@ -355,7 +368,8 @@ export default function ContractPage() {
                     {gap !== null ? <em>{`${gap >= 0 ? '+' : ''}${gap.toFixed(1)} pts vs here`}</em> : null}
                     <p>{twin.market.title}</p>
                     <small>
-                      Wording match {Math.round(twin.similarity * 100)}%. {twin.cautions[0]}
+                      {twin.checked ? '' : `Wording match ${Math.round(twin.similarity * 100)}%. `}
+                      {twin.cautions[0]}
                     </small>
                   </Link>
                 );

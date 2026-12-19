@@ -77,6 +77,7 @@ export function AffectedContracts({ event, auto = false }: { event: EventLike; a
               <strong>{contract.title}</strong>
               <span>
                 {contract.venueName} · YES {pct(contract.probability)} · {until(contract.closesAt)}
+                {contract.siblings > 0 ? ` · +${contract.siblings} more at other strikes or dates` : ''}
               </span>
               <em>
                 {contract.reasons

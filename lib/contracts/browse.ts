@@ -26,6 +26,8 @@ export interface ContractList {
   topics: Array<{ id: string; label: string; count: number }>;
   venues: Array<{ id: string; label: string; count: number }>;
   errors: string[];
+  // Venues still being read for the first time. The page asks again until this is empty.
+  loading: string[];
 }
 
 interface Indexed {
@@ -35,15 +37,15 @@ interface Indexed {
   places: string[];
 }
 
-let index: { at: number; rows: Indexed[] } | null = null;
+let index: { at: string; rows: Indexed[] } | null = null;
 
-async function indexed(): Promise<{ rows: Indexed[]; fetchedAt: number; errors: string[]; counts: Record<string, number> }> {
+async function indexed(): Promise<{ rows: Indexed[]; fetchedAt: number; errors: string[]; loading: string[]; counts: Record<string, number> }> {
   const catalog = await loadCatalog();
-  if (!index || index.at !== catalog.fetchedAt) {
+  if (!index || index.at !== catalog.version) {
     index = {
-      at: catalog.fetchedAt,
+      at: catalog.version,
       rows: catalog.markets.map((market) => {
-        const profile = buildProfile({ question: market.title, closesAt: market.closesAt });
+        const profile = buildProfile({ question: market.title, rules: market.rules, closesAt: market.closesAt });
         return {
           market,
           text: `${market.title} ${market.id}`.toLowerCase(),
@@ -53,11 +55,11 @@ async function indexed(): Promise<{ rows: Indexed[]; fetchedAt: number; errors: 
       }),
     };
   }
-  return { rows: index.rows, fetchedAt: catalog.fetchedAt, errors: catalog.errors, counts: catalog.counts };
+  return { rows: index.rows, fetchedAt: catalog.fetchedAt, errors: catalog.errors, loading: catalog.loading, counts: catalog.counts };
 }
 
 export async function listContracts(options: { query?: string; topic?: string; venue?: string; limit?: number } = {}): Promise<ContractList> {
-  const { rows, fetchedAt, errors, counts } = await indexed();
+  const { rows, fetchedAt, errors, loading, counts } = await indexed();
   const now = Date.now();
   const words = (options.query ?? '').toLowerCase().split(/\s+/).filter(Boolean);
   const open = rows.filter((row) => row.market.closesAt === null || row.market.closesAt > now);
@@ -98,5 +100,6 @@ export async function listContracts(options: { query?: string; topic?: string; v
     topics: CONCEPTS.map((concept) => ({ id: concept.id, label: concept.label, count: topicCounts.get(concept.id) ?? 0 })).filter((topic) => topic.count > 0).sort((a, b) => b.count - a.count),
     venues: Object.entries(counts).map(([id, count]) => ({ id, label: venueLabel(id), count })),
     errors,
+    loading,
   };
 }

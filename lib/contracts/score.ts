@@ -166,10 +166,17 @@ export function scoreEvent(profile: ContractProfile, event: EventItem, now = Dat
     } else {
       // A near miss is worth seeing (magnitudes get revised). Anything well short of the bar is noise.
       if (event.magnitude === null || event.magnitude < need - 1) return null;
-      const have = event.magnitude === null ? 'An unknown magnitude' : `Magnitude ${event.magnitude.toFixed(1)}`;
-      reasons.push({ text: `${have} is below the ${need.toFixed(1)} the contract requires, so it does not count.`, points: -30 });
+      const short = need - event.magnitude;
+      if (short <= 0.3) {
+        reasons.push({ text: `Magnitude ${event.magnitude.toFixed(1)} is ${short.toFixed(1)} short of the ${need.toFixed(1)} the contract requires. It does not count as reported, but USGS revises magnitudes, so watch it.`, points: -14 });
+      } else {
+        reasons.push({ text: `Magnitude ${event.magnitude.toFixed(1)} is below the ${need.toFixed(1)} the contract requires, so it does not count.`, points: -30 });
+      }
       onTest = false;
     }
+  } else if (onTest && event.layer === 'earthquakes' && (event.magnitude ?? 0) < 5) {
+    // No bar could be read from the contract. Small quakes happen hundreds of times a day and settle nothing.
+    return null;
   } else if (onTest) {
     reasons.push({ text: '', points: 6 });
   }
@@ -288,7 +295,7 @@ export function scoreHeadline(profile: ContractProfile, headline: HeadlineItem, 
   const onTest = testHits.length > 0 && (named === 0 || subjects.length > 0);
   // A headline is a report, not the outcome: it never ranks as the test itself unless it carries both
   // the contract's subject and its test.
-  const scored = finish(reasons, onTest, onTest ? 96 : 46);
+  const scored = finish(reasons, onTest, onTest ? 88 : 46);
   return scored.score >= MIN_SCORE ? scored : null;
 }
 

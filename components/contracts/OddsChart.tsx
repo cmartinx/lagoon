@@ -81,7 +81,7 @@ export function OddsChart({ points, now, live, markers, activeId, onActive, note
           {model.hasLine ? (
             <>
               <path className="cx-chart-area" d={model.area} />
-              <path className="cx-chart-line" d={model.line} pathLength={1} />
+              <path className="cx-chart-line" d={model.line} />
             </>
           ) : null}
           {placed.map((marker) => (

@@ -32,21 +32,37 @@ const MONTHS: Record<string, string> = {
   oct: 'm10', october: 'm10', nov: 'm11', november: 'm11', dec: 'm12', december: 'm12',
 };
 
+// Different words the two venues use for the same thing.
+const SYNONYMS: Record<string, string> = {
+  federal: 'fed', reserve: 'fed', fomc: 'fed', hike: 'increase', raise: 'increase', cut: 'decrease', lower: 'decrease',
+  bp: 'bps', basis: 'bps', point: 'bps', nominee: 'nomination', nominated: 'nomination', btc: 'bitcoin', eth: 'ethereum',
+  president: 'presidential', presidency: 'presidential', us: 'usa', america: 'usa', american: 'usa', united: 'usa', state: 'usa',
+  pm: 'prime', minister: 'prime', released: 'release', announces: 'announce', announced: 'announce', leave: 'out', leaves: 'out',
+  recession: 'recession', gdp: 'gdp', cpi: 'inflation', tomatometer: 'tomatoes',
+};
+
 export function tokens(title: string): string[] {
   const words = title
     .toLowerCase()
     .replace(/[’']/g, '')
+    .replace(/(\d),(?=\d{3})/g, '$1')
+    // "25bps" and "25 bps" are the same thing.
+    .replace(/(\d)([a-z])/g, '$1 $2')
     .replace(/[^a-z0-9.%$]+/g, ' ')
     .split(' ')
-    .map((word) => word.replace(/^[.$]+|[.]+$/g, ''))
+    .map((word) => word.replace(/^[.$]+|[.%]+$/g, ''))
     .filter(Boolean);
 
   const out: string[] = [];
   for (const word of words) {
     if (MONTHS[word]) out.push(MONTHS[word]);
     else if (STOP.has(word)) continue;
-    else if (/^\d/.test(word)) out.push(word.replace(/,/g, ''));
-    else if (word.length >= 3) out.push(word.endsWith('s') && word.length > 4 ? word.slice(0, -1) : word);
+    else if (/^\d/.test(word)) out.push(String(Number(word)) === 'NaN' ? word : String(Number(word)));
+    else if (SYNONYMS[word]) out.push(SYNONYMS[word]);
+    else if (word.length >= 3) {
+      const stem = word.endsWith('s') && word.length > 4 ? word.slice(0, -1) : word;
+      out.push(SYNONYMS[stem] ?? stem);
+    }
   }
   return [...new Set(out)];
 }
@@ -60,10 +76,10 @@ export function matchMarkets(
   kalshi: PredictionMarket[],
   options: { minSimilarity?: number; limit?: number } = {},
 ): CrossVenuePair[] {
-  const minSimilarity = options.minSimilarity ?? 0.55;
+  const minSimilarity = options.minSimilarity ?? 0.62;
   const limit = options.limit ?? 60;
 
-  const pm = polymarket.map((market) => ({ market, tokens: tokens(market.title) }));
+  const pm = polymarket.map((market) => ({ market, tokens: tokens(market.title), total: 0 }));
   const ks = kalshi.map((market) => ({ market, tokens: tokens(market.title) }));
 
   // Rare words identify a question; common ones ("price", "rate") do not.
@@ -93,12 +109,14 @@ export function matchMarkets(
     }
 
     const leftSet = new Set(left.tokens);
+    left.total = left.tokens.reduce((sum, token) => sum + weight(token), 0);
     const leftNumbers = left.tokens.filter(isNumber);
 
     for (const position of candidates) {
       const right = ks[position];
       let shared = 0;
       let union = 0;
+      let rightTotal = 0;
       let sharedWords = 0;
       for (const token of right.tokens) {
         if (leftSet.has(token)) {
@@ -107,7 +125,11 @@ export function matchMarkets(
         }
       }
       for (const token of new Set([...left.tokens, ...right.tokens])) union += weight(token);
-      const similarity = union > 0 ? shared / union : 0;
+      for (const token of right.tokens) rightTotal += weight(token);
+      // Kalshi titles repeat themselves (event, question, outcome), so plain overlap-over-union undersells
+      // a good match. Blend it with how much of the shorter title is covered by the other.
+      const smaller = Math.min(left.total, rightTotal);
+      const similarity = union > 0 && smaller > 0 ? 0.5 * (shared / union) + 0.5 * (shared / smaller) : 0;
       if (similarity < minSimilarity || sharedWords < 2) continue;
 
       // Thresholds, years and dates must agree: "above 4.5%" and "above 4.0%" are different questions.

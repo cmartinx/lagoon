@@ -100,6 +100,10 @@ export function findActors(question: string, placeNames: string[]): string[] {
     while (words.length > 0 && NOT_ACTORS.has(words[words.length - 1].toLowerCase().replace(/[.'’]/g, ''))) words = words.slice(0, -1);
     const name = words.join(' ').replace(/[’']s$/, '');
     if (name.length < 3) continue;
+    // One capitalised word at the start of a sentence is just how sentences start ("Traffic through…").
+    const before = question.slice(0, match.index + match[0].indexOf(words[0] ?? '')).trimEnd();
+    const startsSentence = before === '' || /[?.!—:-]$/.test(before);
+    if (words.length === 1 && startsSentence && name !== name.toUpperCase()) continue;
     const lower = name.toLowerCase();
     if (places.has(lower) || [...places].some((place) => lower === place || place.includes(lower))) continue;
     // "Mandeb Strait", "Crude Oil", "Bitcoin": a piece of a place name or the subject itself is not an actor.
@@ -128,7 +132,10 @@ export function findThreshold(text: string): Threshold | null {
         : 'unknown';
 
   const magnitude =
-    /\bmagnitude\s*(?:of\s*)?(\d(?:\.\d)?)\b/i.exec(text) ?? /\bM\s?(\d(?:\.\d)?)\s*\+?/.exec(text) ?? /\b(\d\.\d)\s*\+?\s*(?:or (?:greater|higher|above)\s*)?(?:magnitude|earthquake)/i.exec(text);
+    /\bmagnitude\s*(?:of\s*)?(?:at least\s*|above\s*|over\s*|exceeding\s*|greater than\s*|≥\s*)?(\d(?:\.\d)?)\b/i.exec(text) ??
+    /\bM\s?(\d(?:\.\d)?)\s*\+?/.exec(text) ??
+    /\b(\d\.\d)\s*\+?\s*(?:or (?:greater|higher|above|more)\s*)?(?:magnitude|earthquake)/i.exec(text) ??
+    (/\b(earthquake|quake|magnitude)/i.test(text) ? /\b(\d\.\d)\s*(?:\+|or (?:greater|higher|above|more))/i.exec(text) : null);
   if (magnitude) {
     const value = Number(magnitude[1]);
     if (value >= 3 && value <= 10) return { kind: 'magnitude', value, direction: 'above', text: magnitude[0].trim() };

@@ -26,65 +26,83 @@ const READERS: Array<{ venue: string; read: () => Promise<PredictionMarket[]> }>
 
 export interface Catalog {
   fetchedAt: number;
+  // Changes whenever any venue's list does, so callers can tell when to re-read it.
+  version: string;
   markets: PredictionMarket[];
   counts: Record<string, number>;
   errors: string[];
+  // Venues whose first read has not finished. Their contracts are missing, not absent.
+  loading: string[];
 }
 
 const FRESH_MS = 10 * 60_000;
-const state = globalThis as typeof globalThis & { __lagoonCatalog?: Catalog; __lagoonCatalogRun?: Promise<Catalog> };
+// How long a request waits for a venue's first read before answering with what it has.
+const FIRST_WAIT_MS = 12_000;
 
-async function load(): Promise<Catalog> {
-  const settled = await Promise.allSettled(READERS.map((reader) => reader.read()));
-  const errors: string[] = [];
-  const markets: PredictionMarket[] = [];
-  const counts: Record<string, number> = {};
-  settled.forEach((result, index) => {
-    const { venue } = READERS[index];
-    if (result.status === 'fulfilled') {
-      counts[venue] = result.value.length;
-      markets.push(...result.value);
-    } else {
-      counts[venue] = 0;
-      errors.push(`${venueLabel(venue)}: ${result.reason instanceof Error ? result.reason.message : 'unavailable'}`);
-    }
-  });
-  const unique = [...new Map(markets.map((market) => [`${market.venue}:${market.id}`, market])).values()];
-  const catalog: Catalog = { fetchedAt: Date.now(), markets: unique, counts, errors };
-  // A venue that failed keeps its previous markets rather than vanishing from the list.
-  const previous = state.__lagoonCatalog;
-  if (previous) {
-    for (const [venue, count] of Object.entries(counts)) {
-      if (count === 0 && (previous.counts[venue] ?? 0) > 0) {
-        catalog.markets.push(...previous.markets.filter((market) => market.venue === venue));
-        catalog.counts[venue] = previous.counts[venue];
-      }
-    }
-  }
-  if (catalog.markets.length > 0) state.__lagoonCatalog = catalog;
-  return catalog;
+interface VenueState {
+  at: number;
+  markets: PredictionMarket[];
+  error?: string;
+  run?: Promise<void>;
 }
 
-export function loadCatalog(force = false): Promise<Catalog> {
-  const cached = state.__lagoonCatalog;
-  const refresh = () => {
-    if (!state.__lagoonCatalogRun) {
-      state.__lagoonCatalogRun = load().finally(() => {
-        state.__lagoonCatalogRun = undefined;
+const state = globalThis as typeof globalThis & { __lagoonVenues?: Map<string, VenueState> };
+const venues = (state.__lagoonVenues ??= new Map<string, VenueState>());
+
+function refresh(reader: (typeof READERS)[number]): Promise<void> {
+  const entry = venues.get(reader.venue) ?? { at: 0, markets: [] };
+  venues.set(reader.venue, entry);
+  if (!entry.run) {
+    entry.run = reader
+      .read()
+      .then((markets) => {
+        // An empty answer from a venue that had markets a moment ago is a failed read, not a closed venue.
+        if (markets.length > 0 || entry.markets.length === 0) entry.markets = markets;
+        entry.at = Date.now();
+        entry.error = undefined;
+      })
+      .catch((error: unknown) => {
+        entry.error = error instanceof Error ? error.message : 'unavailable';
+        // Try again in a minute rather than on every request.
+        entry.at = Date.now() - FRESH_MS + 60_000;
+      })
+      .finally(() => {
+        entry.run = undefined;
       });
-    }
-    return state.__lagoonCatalogRun;
-  };
-  if (cached && !force) {
-    // Serve what is held and refresh behind it once it is stale.
-    if (Date.now() - cached.fetchedAt > FRESH_MS) void refresh().catch(() => undefined);
-    return Promise.resolve(cached);
   }
-  return refresh();
+  return entry.run;
 }
 
-export function peekCatalog(): Catalog | null {
-  return state.__lagoonCatalog ?? null;
+// Each venue is read on its own, because one of them takes over a minute. A request gets what is held,
+// waits briefly for a venue that has never been read, and says which venues are still loading.
+export async function loadCatalog(force = false): Promise<Catalog> {
+  const now = Date.now();
+  const waits: Array<Promise<void>> = [];
+  for (const reader of READERS) {
+    const entry = venues.get(reader.venue);
+    if (force || !entry || now - entry.at > FRESH_MS) {
+      const run = refresh(reader);
+      if (force || !entry || (entry.markets.length === 0 && !entry.error)) waits.push(run);
+    }
+  }
+  if (waits.length > 0) {
+    await Promise.race([Promise.all(waits), new Promise((resolve) => setTimeout(resolve, force ? 150_000 : FIRST_WAIT_MS))]);
+  }
+
+  const markets = new Map<string, PredictionMarket>();
+  const counts: Record<string, number> = {};
+  const errors: string[] = [];
+  const loading: string[] = [];
+  let fetchedAt = 0;
+  for (const reader of READERS) {
+    const entry = venues.get(reader.venue);
+    counts[reader.venue] = entry?.markets.length ?? 0;
+    for (const market of entry?.markets ?? []) markets.set(`${market.venue}:${market.id}`, market);
+    if (entry?.error) errors.push(`${venueLabel(reader.venue)}: ${entry.error}`);
+    if (entry?.run && (entry.markets.length === 0)) loading.push(venueLabel(reader.venue));
+    fetchedAt = Math.max(fetchedAt, entry?.at ?? 0);
+  }
+  return { fetchedAt, version: `${fetchedAt}:${markets.size}`, markets: [...markets.values()], counts, errors, loading };
 }
 
 // ── One contract in full ────────────────────────────────────────────────────────────────────────────

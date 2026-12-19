@@ -16,6 +16,7 @@ export default function ContractsPage() {
   const [data, setData] = useState<ListResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const request = useRef(0);
+  const [again, setAgain] = useState(0);
 
   useEffect(() => {
     const ticket = ++request.current;
@@ -28,7 +29,11 @@ export default function ContractsPage() {
         if (venue) params.set('venue', venue);
         const response = await fetch(`/api/contracts?${params.toString()}`);
         const body = (await response.json()) as ListResponse;
-        if (ticket === request.current) setData(body);
+        if (ticket === request.current) {
+          setData(body);
+          // A venue's first read can take a minute or two; keep asking until every venue is in.
+          if ((body.loading ?? []).length > 0) setTimeout(() => ticket === request.current && setAgain((value) => value + 1), 5000);
+        }
       } catch {
         if (ticket === request.current) setData({ error: 'The contract list could not be loaded.' } as ListResponse);
       } finally {
@@ -36,7 +41,7 @@ export default function ContractsPage() {
       }
     }, 220);
     return () => clearTimeout(timer);
-  }, [query, topic, venue]);
+  }, [query, topic, venue, again]);
 
   return (
     <main className="cx-page">
@@ -102,6 +107,12 @@ export default function ContractsPage() {
             {data.matched.toLocaleString()} of {data.total.toLocaleString()} open contracts. {data.covered.toLocaleString()} touch something Lagoon has an input for; the rest (sports,
             entertainment, most politics) will have an empty page.
           </p>
+          {data.loading.length > 0 ? (
+            <p className="cx-reading-venues">
+              <span />
+              Still reading {data.loading.join(' and ')}. A venue lists tens of thousands of markets, so its first read takes a minute or two; this list fills in by itself.
+            </p>
+          ) : null}
           {data.errors.map((message) => (
             <p key={message} className="research-warning">
               {message}
