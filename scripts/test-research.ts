@@ -331,7 +331,7 @@ function eventsEvery(prices: DailyClose[], step: number, hourUtc: number): Study
 {
   const cot = STREAMS.find((stream) => stream.source === 'cftc')!;
   assert.equal(knownOn(cot, '2026-12-15'), '2026-12-18', 'Tuesday positions are known on Friday');
-  assert.equal(knownOn(STREAM_BY_ID['treasury:tga'], '2026-12-18'), '2026-12-22', 'a Friday statement skips the weekend');
+  assert.equal(knownOn(STREAM_BY_ID['treasury:tga'], '2026-12-18'), '2026-12-21', 'a Friday statement skips the weekend');
   assert.equal(knownOn(STREAM_BY_ID['fred:DGS10'], '2026-12-17'), '2026-12-17', 'a market yield is known the day it trades');
   assert.equal(new Set(STREAMS.map((stream) => stream.id)).size, STREAMS.length, 'stream ids are unique');
   console.log('ok  streams are dated by publication');

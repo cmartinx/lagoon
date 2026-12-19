@@ -31,8 +31,9 @@ function toNumber(value: unknown): number | null {
 // close together, so keyless callers should space their requests (FRED_PUBLIC_SPACING_MS) and this
 // reader waits and retries when refused. Asking for several series at once returns a zip, not a CSV.
 
-export const FRED_PUBLIC_SPACING_MS = 1500;
-const FRED_RETRY_WAITS_MS = [3000, 8000];
+export const FRED_PUBLIC_SPACING_MS = 2500;
+// A live five-year load still saw refusals after waits of 3 and 8 seconds, so back off further.
+const FRED_RETRY_WAITS_MS = [5000, 15_000, 40_000];
 
 export function fredKeyed(): boolean {
   return Boolean(process.env.FRED_API_KEY);
@@ -73,7 +74,8 @@ export async function fetchFred(code: string, start: string, timeoutMs = 20_000)
       if (!/^\s*observation_date,|^\s*DATE,/i.test(text)) throw new Error('not a data file');
       return parseFredCsv(text);
     } catch (error) {
-      const refused = error instanceof Error && /^(403|429)\b/.test(error.message);
+      // Refusals and dropped connections both clear with a pause; a wrong series id does not.
+      const refused = error instanceof Error && /^(403|429|5\d\d)\b|fetch failed|timeout/i.test(error.message);
       if (!refused || attempt >= FRED_RETRY_WAITS_MS.length) throw error;
       await new Promise((resolve) => setTimeout(resolve, FRED_RETRY_WAITS_MS[attempt]));
     }

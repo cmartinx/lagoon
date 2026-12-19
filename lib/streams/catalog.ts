@@ -115,7 +115,7 @@ export const STREAMS: Stream[] = [
     unit: 'usd-bn',
     cadence: 'daily',
     // The Daily Treasury Statement appears at about the US close on the next business day.
-    releaseLagDays: 2,
+    releaseLagDays: 1,
     releaseLagBusiness: true,
     panel: true,
   },

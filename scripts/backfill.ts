@@ -181,7 +181,16 @@ async function backfillNews(): Promise<{ ok: string[]; failed: string[] }> {
       'https://api.gdeltproject.org/api/v2/doc/doc?mode=timelinevolraw&format=json' +
       `&query=${encodeURIComponent(topic.query)}&startdatetime=${gdeltStamp(start)}&enddatetime=${gdeltStamp(end)}`;
     try {
-      const payload = await getJson<GdeltTimeline>(url);
+      // GDELT refuses or drops a large share of requests; a pause usually clears it.
+      let payload: GdeltTimeline | null = null;
+      for (let attempt = 0; payload === null; attempt += 1) {
+        try {
+          payload = await getJson<GdeltTimeline>(url);
+        } catch (error) {
+          if (attempt >= 2) throw error;
+          await new Promise((resolve) => setTimeout(resolve, 20_000 * (attempt + 1)));
+        }
+      }
       // Collapse whatever resolution GDELT returns into one value per day: the share of all
       // monitored coverage that matched, so growth in GDELT's own size does not look like a trend.
       const byDay = new Map<string, { matched: number; total: number }>();

@@ -22,7 +22,8 @@ export interface OddsTopic {
 export const ODDS_TOPICS: OddsTopic[] = [
   { id: 'fed', label: 'Fed policy', match: /\b(fed|fomc|federal reserve)\b.*\b(rate|rates|cut|hike|bps|increase|decrease)\b|\bfed funds\b/i },
   { id: 'recession', label: 'Recession', match: /\brecession\b/i },
-  { id: 'inflation', label: 'Inflation', match: /\b(inflation|cpi)\b/i },
+  // US only: other countries' monthly prints are plentiful on Polymarket and are not what the rates data here follows.
+  { id: 'inflation', label: 'US inflation', match: /\b(inflation|cpi)\b/i, exclude: /\b(argentina|china|japan|turkey|uk|euro|eurozone|germany|canada|mexico|brazil|india|russia|venezuela)/i },
   { id: 'oil', label: 'Oil price', match: /\b(crude|wti|brent)\b|\boil\b.*(\$|price|barrel)/i },
   { id: 'tariffs', label: 'Tariffs and trade', match: /\btariffs?\b|\btrade deal\b/i },
   { id: 'conflict', label: 'War and ceasefire', match: /\b(ceasefire|invade|invasion|peace deal|military strike|strike on|war)\b/i, exclude: /\bbox office|star wars|console war|price war\b/i },
@@ -36,6 +37,10 @@ const PER_TOPIC_PER_VENUE = 3;
 const MIN_PROBABILITY = 0.04;
 const MAX_PROBABILITY = 0.96;
 const MIN_VOLUME_24H = 500;
+// A market about this week is gone before it has a history. Only ones with at least a month left
+// are worth starting; the first live run otherwise filled the list with "week of" and "December 14-20" markets.
+const MIN_DAYS_LEFT = 30;
+const SHORT_LIVED = /\bweek of\b|\b(today|tomorrow|this week)\b|\b[a-z]+ \d{1,2}\s?[-–]\s?\d{1,2}\b|\bon [a-z]+ \d{1,2}\b/i;
 
 export interface TrackedMarket {
   name: string; // series name: odds:<venue>:<market id>
@@ -53,7 +58,7 @@ export function oddsSeriesName(venue: Venue, id: string): string {
   return `odds:${venue}:${id}`;
 }
 
-export function pickTracked(markets: PredictionMarket[]): Array<{ market: PredictionMarket; topic: OddsTopic }> {
+export function pickTracked(markets: PredictionMarket[], now = Date.now()): Array<{ market: PredictionMarket; topic: OddsTopic }> {
   const out: Array<{ market: PredictionMarket; topic: OddsTopic }> = [];
   const taken = new Set<string>();
   for (const topic of ODDS_TOPICS) {
@@ -61,7 +66,8 @@ export function pickTracked(markets: PredictionMarket[]): Array<{ market: Predic
       const candidates = markets
         .filter((market) => {
           if (market.venue !== venue || !market.historyKey || taken.has(`${venue}:${market.id}`)) return false;
-          if (!topic.match.test(market.title) || topic.exclude?.test(market.title)) return false;
+          if (!topic.match.test(market.title) || topic.exclude?.test(market.title) || SHORT_LIVED.test(market.title)) return false;
+          if (market.closesAt !== null && market.closesAt - now < MIN_DAYS_LEFT * 86_400_000) return false;
           const price = mid(market);
           return price !== null && price >= MIN_PROBABILITY && price <= MAX_PROBABILITY && market.volume24h >= MIN_VOLUME_24H;
         })
@@ -137,6 +143,8 @@ export interface OddsRefresh {
   updated: Array<{ market: TrackedMarket; days: number; from: string; to: string }>;
   failed: Array<{ market: TrackedMarket; error: string }>;
   errors: string[]; // venues that could not be read at all
+  read: { polymarket: number; kalshi: number }; // yes/no markets read from each venue
+  picked: { polymarket: number; kalshi: number }; // of those, how many qualified this time
 }
 
 const GRACE_AFTER_CLOSE_MS = 3 * 86_400_000;
@@ -150,9 +158,24 @@ export async function refreshOdds(days: number, log?: (line: string) => void): P
   if (kalshi.status === 'rejected') errors.push(`Kalshi: ${kalshi.reason instanceof Error ? kalshi.reason.message : 'unavailable'}`);
 
   const live = [...(polymarket.status === 'fulfilled' ? polymarket.value : []), ...(kalshi.status === 'fulfilled' ? kalshi.value : [])];
-  const added = trackMarkets(pickTracked(live));
+  const picks = pickTracked(live);
+  const added = trackMarkets(picks);
+  const count = (list: Array<{ venue: string }>) => ({
+    polymarket: list.filter((item) => item.venue === 'polymarket').length,
+    kalshi: list.filter((item) => item.venue === 'kalshi').length,
+  });
+  const read = count(live);
+  const picked = count(picks.map((pick) => pick.market));
+  log?.(`  read ${read.polymarket} Polymarket and ${read.kalshi} Kalshi yes/no markets; ${picked.polymarket} and ${picked.kalshi} qualify under the topics`);
+  for (const venue of ['polymarket', 'kalshi'] as const) {
+    // Say why a venue contributed nothing, rather than leaving a silent gap.
+    if (read[venue] > 0 && picked[venue] === 0) {
+      const onTopic = live.filter((market) => market.venue === venue && ODDS_TOPICS.some((topic) => topic.match.test(market.title)));
+      log?.(`  ${venue}: ${onTopic.length} markets match a topic by wording; none passed the price, volume and time-left filters. Busiest: ${onTopic.sort((a, b) => b.volume24h - a.volume24h).slice(0, 3).map((market) => `"${market.title.slice(0, 60)}" (${market.volume24h.toFixed(0)}/24h, ${mid(market)?.toFixed(2) ?? 'no quote'})`).join('; ') || 'none'}`);
+    }
+  }
 
-  const result: OddsRefresh = { added, tracked: 0, updated: [], failed: [], errors };
+  const result: OddsRefresh = { added, tracked: 0, updated: [], failed: [], errors, read, picked };
   const now = Date.now();
   for (const market of listTracked()) {
     if (market.closesAt !== null && market.closesAt + GRACE_AFTER_CLOSE_MS < now) continue;
