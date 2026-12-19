@@ -12,7 +12,9 @@
     "backfill:social": "tsx scripts/backfill.ts --only=social",
     "test:sentiment": "tsx scripts/test-sentiment.ts",
     "test:paper": "tsx scripts/test-paper.ts",
-    "paper": "tsx scripts/paper.ts"
+    "paper": "tsx scripts/paper.ts",
+    "discover": "tsx scripts/discover.ts",
+    "test:discovery": "tsx scripts/test-discovery.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.78.0",
