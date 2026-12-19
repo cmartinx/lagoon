@@ -4792,3 +4792,9 @@ section:has(.content-panel) .canary-expanded .canary-compact {
   .props-fair, .props-detail-grid { grid-template-columns: 1fr; }
   .props-ladder { max-width: 260px; }
 }
+
+.arb-thin {
+  color: #c2852a;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+}

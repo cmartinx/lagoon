@@ -7,8 +7,12 @@ const PAGE = 200;
 // early misses everything that resolves soon.
 const PAGES = 160;
 
-// Categories left out by default: thousands of game-by-game markets that have no counterpart to compare with.
+// Sports are kept only as game and match winners (series tickers ending GAME or MATCH), which the sports
+// matcher pairs by teams and start time. Season-long and prop markets there have no counterpart to compare with.
 const SKIPPED_CATEGORIES = new Set(['sports']);
+const GAME_SERIES = /(GAME|MATCH)$/;
+// Kalshi gives the expected end of a game, not its start. Its listed games run about three hours.
+const GAME_LENGTH_MS = 3 * 3_600_000;
 
 export interface KalshiMarket {
   ticker?: string;
@@ -35,6 +39,8 @@ export interface KalshiMarket {
   rules_secondary?: string;
   can_close_early?: boolean;
   early_close_condition?: string;
+  expected_expiration_time?: string;
+  occurrence_datetime?: string;
 }
 
 export interface KalshiEvent {
@@ -43,6 +49,7 @@ export interface KalshiEvent {
   title?: string;
   category?: string;
   settlement_sources?: Array<{ name?: string; url?: string }>;
+  product_metadata?: { competition?: string };
   markets?: KalshiMarket[];
 }
 
@@ -95,6 +102,38 @@ export function parseKalshiMarket(raw: KalshiMarket, event?: KalshiEvent): Predi
   };
 }
 
+// One market per side of a game ("Utah wins"), plus a "Tie" market where the sport has draws.
+export function parseKalshiGame(event: KalshiEvent): PredictionMarket[] {
+  if (!GAME_SERIES.test(event.series_ticker ?? '')) return [];
+  const raws = event.markets ?? [];
+  const isTie = (raw: KalshiMarket) => /-TIE$/.test(raw.ticker ?? '') || /^(tie|draw)$/i.test((raw.yes_sub_title ?? '').trim());
+  const sides = raws.filter((raw) => !isTie(raw) && (raw.yes_sub_title ?? '').trim());
+  if (sides.length !== 2) return [];
+  const draw = raws.some(isTie);
+  const out: PredictionMarket[] = [];
+  for (const raw of sides) {
+    const market = parseKalshiMarket(raw, event);
+    if (!market) continue;
+    const other = sides.find((candidate) => candidate !== raw) as KalshiMarket;
+    const end = Date.parse(raw.occurrence_datetime ?? raw.expected_expiration_time ?? '');
+    const startsAt = Number.isFinite(end) ? end - GAME_LENGTH_MS : null;
+    market.sport = {
+      side: (raw.yes_sub_title as string).trim(),
+      opponent: (other.yes_sub_title as string).trim(),
+      code: (raw.ticker ?? '').split('-').pop()?.toLowerCase(),
+      startsAt,
+      league: event.product_metadata?.competition,
+      women: /\(W\)|women/i.test(event.product_metadata?.competition ?? '') || /\bwomen'?s\b/i.test(raw.rules_primary ?? ''),
+      draw,
+      twoWay: false,
+    };
+    market.title = `${market.sport.side} to beat ${market.sport.opponent}`;
+    market.url = `https://kalshi.com/markets/${encodeURIComponent((event.series_ticker ?? '').toLowerCase())}`;
+    out.push(market);
+  }
+  return out.length === 2 ? out : [];
+}
+
 const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Kalshi answers 429 when asked too fast. Wait and ask again rather than give up on the page.
@@ -123,7 +162,10 @@ export async function fetchKalshiMarkets(options: { maxPages?: number } = {}): P
       break;
     }
     for (const event of payload.events ?? []) {
-      if (SKIPPED_CATEGORIES.has((event.category ?? '').toLowerCase())) continue;
+      if (SKIPPED_CATEGORIES.has((event.category ?? '').toLowerCase())) {
+        out.push(...parseKalshiGame(event));
+        continue;
+      }
       for (const raw of event.markets ?? []) {
         const market = parseKalshiMarket(raw, event);
         if (market) out.push(market);
