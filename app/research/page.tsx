@@ -10,6 +10,9 @@ import { CHOKEPOINTS } from '@/lib/data/trade-routes';
 import { GROUP_LABELS, INSTRUMENTS } from '@/lib/markets/instruments';
 import type { HorizonResult, StudyResult } from '@/lib/research/event-study';
 import type { StoreSummary } from '@/lib/research/queries';
+import { LAYER_LABELS } from '@/lib/research/labels';
+import { EventLogTab } from '@/app/research/EventLogTab';
+import { HypothesesTab } from '@/app/research/HypothesesTab';
 
 type StudyResponse = StudyResult & {
   instrument: { id: string; name: string; symbol: string };
@@ -17,21 +20,6 @@ type StudyResponse = StudyResult & {
   error?: string;
 };
 
-const LAYER_LABELS: Record<string, string> = {
-  earthquakes: 'Earthquakes',
-  conflicts: 'Conflict events',
-  'gdelt-conflict': 'Conflict reports (news)',
-  'gdelt-unrest': 'Unrest reports (news)',
-  'gdelt-disaster': 'Disaster reports (news)',
-  'gdelt-breaking': 'Breaking reports (news)',
-  volcanoes: 'Volcano alerts',
-  'gdacs-disasters': 'Disaster alerts',
-  outbreaks: 'Disease outbreaks',
-  'internet-outages': 'Internet outages',
-  'chokepoint-watch': 'Chokepoint moved to watch',
-  'chokepoint-disrupted': 'Chokepoint moved to disrupted',
-  'chokepoint-calm': 'Chokepoint returned to calm',
-};
 
 function pct(value: number, digits = 2): string {
   const text = (value * 100).toFixed(digits);
@@ -142,7 +130,7 @@ export default function ResearchPage() {
   const [liveOnly, setLiveOnly] = useState(false);
   const [result, setResult] = useState<StudyResponse | null>(null);
   const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState<'events' | 'correlations' | 'dislocations' | 'prediction'>('events');
+  const [tab, setTab] = useState<'events' | 'log' | 'hypotheses' | 'correlations' | 'dislocations' | 'prediction'>('events');
 
   useEffect(() => {
     fetch('/api/research/summary')
@@ -254,6 +242,8 @@ export default function ResearchPage() {
         {(
           [
             ['events', 'Event studies', 'When this happened, what did that do?'],
+            ['hypotheses', 'Hypotheses', 'Write an idea down, then try to break it.'],
+            ['log', 'Event log', 'What Lagoon saw, and exactly when.'],
             ['correlations', 'Correlations', 'What moves together, and what moves first?'],
             ['dislocations', 'Dislocations', 'Which related prices have drifted apart?'],
             ['prediction', 'Prediction markets', 'Where do Polymarket and Kalshi disagree?'],
@@ -266,6 +256,8 @@ export default function ResearchPage() {
         ))}
       </nav>
 
+      {tab === 'log' ? <EventLogTab /> : null}
+      {tab === 'hypotheses' ? <HypothesesTab eventTypes={eventTypes} pricedSymbols={pricedSymbols} /> : null}
       {tab === 'correlations' ? <CorrelationsTab /> : null}
       {tab === 'dislocations' ? <DislocationsTab /> : null}
       {tab === 'prediction' ? <PredictionTab /> : null}

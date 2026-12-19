@@ -37,21 +37,33 @@ export function loadEvents(filter: EventFilter): StudyEvent[] {
       }));
   }
 
-  const rows = db
-    .prepare(
-      `SELECT id, title, lat, lng, magnitude, first_seen AS firstSeen, backfilled
-       FROM events
-       WHERE layer = ? AND (? IS NULL OR magnitude >= ?) AND (? = 1 OR backfilled = 0)
-       ORDER BY first_seen`,
-    )
-    .all(filter.layer, filter.minMagnitude ?? null, filter.minMagnitude ?? null, filter.includeBackfilled === false ? 0 : 1) as Array<{
-    id: string;
-    title: string;
-    lat: number | null;
-    lng: number | null;
-    magnitude: number | null;
-    firstSeen: number;
-  }>;
+  // Point in time: with a magnitude threshold, an event counts from the moment Lagoon first saw a version of
+  // it that met the threshold. A quake first reported as M6.1 and revised to M6.8 an hour later enters an
+  // M6.5+ study at the revision time, not at first sight.
+  const min = filter.minMagnitude ?? null;
+  const rows = (
+    db
+      .prepare(
+        `SELECT id, title, lat, lng, magnitude, backfilled,
+                CASE
+                  WHEN ? IS NULL OR magnitude >= ? THEN first_seen
+                  ELSE (SELECT MIN(seen_at) FROM event_revisions r WHERE r.event_id = events.id AND r.magnitude >= ?)
+                END AS knownAt
+         FROM events
+         WHERE layer = ? AND (? = 1 OR backfilled = 0)`,
+      )
+      .all(min, min, min, filter.layer, filter.includeBackfilled === false ? 0 : 1) as Array<{
+      id: string;
+      title: string;
+      lat: number | null;
+      lng: number | null;
+      magnitude: number | null;
+      backfilled: number;
+      knownAt: number | null;
+    }>
+  )
+    .filter((row): row is typeof row & { knownAt: number } => row.knownAt !== null)
+    .sort((a, b) => a.knownAt - b.knownAt);
 
   const point = filter.nearChokepoint ? CHOKEPOINTS.find((item) => item.id === filter.nearChokepoint) : undefined;
   const radius = filter.radiusKm ?? 600;
@@ -62,7 +74,7 @@ export function loadEvents(filter: EventFilter): StudyEvent[] {
       if (row.lat === null || row.lng === null) return false;
       return haversineKm(point.lat, point.lng, row.lat, row.lng) <= radius;
     })
-    .map((row) => ({ id: row.id, title: row.title, time: row.firstSeen, magnitude: row.magnitude }));
+    .map((row) => ({ id: row.id, title: row.title, time: row.knownAt, magnitude: row.magnitude, backfilled: row.backfilled === 1 }));
 }
 
 export function loadPrices(symbol: string): DailyClose[] {
@@ -106,4 +118,99 @@ export function listSeries(): Array<{ name: string; days: number; from: string; 
   return getDb()
     .prepare('SELECT name, COUNT(*) AS days, MIN(day) AS "from", MAX(day) AS "to" FROM series GROUP BY name ORDER BY name')
     .all() as Array<{ name: string; days: number; from: string; to: string }>;
+}
+
+// ── Event log ────────────────────────────────────────────────────────────────────────────────────────
+
+export interface LogEvent {
+  id: string;
+  layer: string;
+  source: string;
+  title: string;
+  magnitude: number | null;
+  eventTime: number;
+  firstSeen: number;
+  lastSeen: number | null;
+  backfilled: boolean;
+  revisions: number;
+}
+
+export interface LogCoverage {
+  // First live pass ever logged: the moment point-in-time history begins.
+  loggingSince: number | null;
+  lastPass: number | null;
+  passes: number;
+  // Hours in each UTC day (most recent last) in which at least one recorder pass ran.
+  days: Array<{ day: string; hours: number; added: number; revised: number }>;
+  sources: Array<{ source: string; passes: number; lastPass: number; added: number; revised: number }>;
+  revisionsTotal: number;
+}
+
+export function loadEventLog(options: { layer?: string; search?: string; liveOnly?: boolean; limit?: number; offset?: number }): LogEvent[] {
+  const limit = Math.min(500, Math.max(1, options.limit ?? 100));
+  const rows = getDb()
+    .prepare(
+      `SELECT e.id, e.layer, e.source, e.title, e.magnitude, e.event_time AS eventTime, e.first_seen AS firstSeen,
+              e.last_seen AS lastSeen, e.backfilled,
+              (SELECT COUNT(*) FROM event_revisions r WHERE r.event_id = e.id) AS revisions
+       FROM events e
+       WHERE (? IS NULL OR e.layer = ?)
+         AND (? IS NULL OR e.title LIKE ?)
+         AND (? = 0 OR e.backfilled = 0)
+       ORDER BY e.first_seen DESC, e.id
+       LIMIT ? OFFSET ?`,
+    )
+    .all(
+      options.layer ?? null,
+      options.layer ?? null,
+      options.search ? 1 : null,
+      options.search ? `%${options.search}%` : null,
+      options.liveOnly ? 1 : 0,
+      limit,
+      Math.max(0, options.offset ?? 0),
+    ) as Array<Omit<LogEvent, 'backfilled'> & { backfilled: number }>;
+  return rows.map((row) => ({ ...row, backfilled: row.backfilled === 1 }));
+}
+
+export function loadRevisions(eventId: string): Array<{ seenAt: number; title: string; magnitude: number | null }> {
+  return getDb()
+    .prepare('SELECT seen_at AS seenAt, title, magnitude FROM event_revisions WHERE event_id = ? ORDER BY seen_at')
+    .all(eventId) as Array<{ seenAt: number; title: string; magnitude: number | null }>;
+}
+
+export function loadCoverage(now = Date.now(), dayCount = 14): LogCoverage {
+  const db = getDb();
+  const totals = db.prepare('SELECT MIN(at) AS since, MAX(at) AS last, COUNT(*) AS passes FROM ingest_log').get() as {
+    since: number | null;
+    last: number | null;
+    passes: number;
+  };
+  const start = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate()) - (dayCount - 1) * 86_400_000;
+  const byDay = db
+    .prepare(
+      `SELECT strftime('%Y-%m-%d', at / 1000, 'unixepoch') AS day,
+              COUNT(DISTINCT strftime('%H', at / 1000, 'unixepoch')) AS hours,
+              SUM(added) AS added, SUM(revised) AS revised
+       FROM ingest_log WHERE at >= ? GROUP BY day`,
+    )
+    .all(start) as Array<{ day: string; hours: number; added: number; revised: number }>;
+  const lookup = new Map(byDay.map((row) => [row.day, row]));
+  const days: LogCoverage['days'] = [];
+  for (let i = 0; i < dayCount; i += 1) {
+    const key = new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+    days.push(lookup.get(key) ?? { day: key, hours: 0, added: 0, revised: 0 });
+  }
+  return {
+    loggingSince: totals.since,
+    lastPass: totals.last,
+    passes: totals.passes,
+    days,
+    sources: db
+      .prepare(
+        `SELECT source, COUNT(*) AS passes, MAX(at) AS lastPass, SUM(added) AS added, SUM(revised) AS revised
+         FROM ingest_log GROUP BY source ORDER BY source`,
+      )
+      .all() as LogCoverage['sources'],
+    revisionsTotal: (db.prepare('SELECT COUNT(*) AS count FROM event_revisions').get() as { count: number }).count,
+  };
 }
