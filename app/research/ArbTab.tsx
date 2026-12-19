@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { ArbView, OpportunityView, PairView, ReviewVerdict, Tier } from '@/lib/prediction/arb';
@@ -236,7 +237,8 @@ function RulesPanel({ pair, onReview, busy }: { pair: PairView; onReview: (pairI
               <a href={pair.polymarket.url} target="_blank" rel="noreferrer">
                 open market
               </a>
-            ) : null}
+            ) : null}{' '}
+            <Link href={`/contracts/polymarket/${encodeURIComponent(pair.polymarket.id)}`}>everything linked to it →</Link>
           </h5>
           <p>{pair.polymarket.rules ?? 'No rules text was published.'}</p>
         </div>
@@ -247,7 +249,8 @@ function RulesPanel({ pair, onReview, busy }: { pair: PairView; onReview: (pairI
               <a href={pair.kalshi.url} target="_blank" rel="noreferrer">
                 open market
               </a>
-            ) : null}
+            ) : null}{' '}
+            <Link href={`/contracts/kalshi/${encodeURIComponent(pair.kalshi.ticker)}`}>everything linked to it →</Link>
           </h5>
           <p>{pair.kalshi.rules ?? 'No rules text was published.'}</p>
         </div>
