@@ -82,11 +82,14 @@ function report(view: PaperView): string {
 async function recordEvents() {
   const { getOrchestrator } = await import('@/lib/orchestrator');
   const orchestrator = getOrchestrator();
+  const since = Date.now() - 1000;
   const known = new Set(orchestrator.getSourceIds());
   await Promise.allSettled(EVENT_SOURCES.filter((id) => known.has(id)).map((id) => orchestrator.ensureFresh(id)));
+  // On its own and last: it makes one slow request per chokepoint and GDELT refuses callers in a hurry.
+  await new Promise((resolve) => setTimeout(resolve, 6000));
+  await orchestrator.ensureFresh('chokepoint-news');
   // The orchestrator hands results to the recorder without waiting for it; give that a moment to land.
   await new Promise((resolve) => setTimeout(resolve, 1500));
-  const since = Date.now() - 5 * 60_000;
   const passes = getDb().prepare('SELECT source, seen, recorded, added FROM ingest_log WHERE at >= ? ORDER BY source').all(since) as Array<{
     source: string;
     seen: number;
@@ -94,7 +97,7 @@ async function recordEvents() {
     added: number;
   }>;
   const status = new Map(orchestrator.getStatus().map((source) => [source.id, source.status]));
-  for (const id of EVENT_SOURCES) {
+  for (const id of [...EVENT_SOURCES, 'chokepoint-news']) {
     const pass = passes.find((row) => row.source === id);
     console.log(`  ${id.padEnd(18)} ${pass ? `${pass.seen} seen, ${pass.recorded} kept, ${pass.added} new` : `no answer (${status.get(id) ?? 'unknown'})`}`);
   }

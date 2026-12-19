@@ -8,7 +8,7 @@ import { recordRecentSocial } from '@/lib/sentiment/live';
 // Without this, events are only captured when someone happens to be looking at the dashboard.
 
 const RECORD_EVERY_MS = 5 * 60_000;
-const SOURCES = ['usgs-earthquakes', 'acled', 'gdelt', 'gdacs', 'volcanoes', 'who', 'internet-outages'];
+const SOURCES = ['usgs-earthquakes', 'acled', 'gdelt', 'gdacs', 'volcanoes', 'who', 'internet-outages', 'chokepoint-news'];
 
 // Social sentiment is stored by finished day, so checking a few times a day is plenty.
 const SOCIAL_EVERY_MS = 3 * 60 * 60_000;

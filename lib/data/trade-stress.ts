@@ -18,6 +18,8 @@ export interface ChokepointStatus {
   level: StressLevel;
   score: number;
   eventCount: number;
+  // Threat coverage in the news relative to this chokepoint's usual level, when that reading is in.
+  news?: { ratio: number; matched: number; level: StressLevel; title: string };
   vesselCount: number;
   events: NearbyEvent[];
   routes: TradeRoute[];
@@ -53,6 +55,8 @@ const ROUTES_BY_CHOKEPOINT: Record<string, TradeRoute[]> = Object.fromEntries(
   ]),
 );
 
+const RANK: Record<StressLevel, number> = { calm: 0, watch: 1, disrupted: 2 };
+
 export function levelForScore(score: number): StressLevel {
   if (score >= DISRUPTED_THRESHOLD) return 'disrupted';
   if (score >= WATCH_THRESHOLD) return 'watch';
@@ -62,6 +66,7 @@ export function levelForScore(score: number): StressLevel {
 export function computeChokepointStatus(features: GeoJSON.Feature[]): ChokepointStatus[] {
   const events: Array<{ lat: number; lng: number; layerId: string; title: string }> = [];
   const vessels: Array<{ lat: number; lng: number }> = [];
+  const news = new Map<string, NonNullable<ChokepointStatus['news']>>();
 
   for (const feature of features) {
     if (feature.geometry?.type !== 'Point') continue;
@@ -72,6 +77,12 @@ export function computeChokepointStatus(features: GeoJSON.Feature[]): Chokepoint
     if (layerId === 'maritime') {
       // Built-in demo vessels are not evidence of real traffic.
       if (!props.sample) vessels.push({ lat, lng });
+      continue;
+    }
+
+    if (layerId === 'chokepoint-news') {
+      const level = props.level === 'disrupted' || props.level === 'watch' ? props.level : 'calm';
+      news.set(String(props.chokepointId ?? ''), { ratio: Number(props.ratio ?? 0), matched: Number(props.matched ?? 0), level, title: String(props.title ?? '') });
       continue;
     }
 
@@ -97,10 +108,17 @@ export function computeChokepointStatus(features: GeoJSON.Feature[]): Chokepoint
       (vessel) => haversineKm(chokepoint.lat, chokepoint.lng, vessel.lat, vessel.lng) <= VESSEL_RADIUS_KM,
     ).length;
 
+    const pressure = news.get(chokepoint.id);
+    const fromEvents = levelForScore(nearby.length);
+    // Whichever reading is more alarmed wins. The score is the event count when there is one, otherwise
+    // the news ratio in tenths, so a change in either shows up.
+    const level = pressure && RANK[pressure.level] > RANK[fromEvents] ? pressure.level : fromEvents;
+
     return {
       chokepoint,
-      level: levelForScore(nearby.length),
-      score: nearby.length,
+      level,
+      news: pressure,
+      score: nearby.length > 0 ? nearby.length : Math.round((pressure?.ratio ?? 0) * 10),
       eventCount: nearby.length,
       vesselCount,
       events: nearby.slice(0, 6),

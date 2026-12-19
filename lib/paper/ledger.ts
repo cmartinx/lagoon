@@ -15,6 +15,7 @@
 
 import { nanoid } from 'nanoid';
 
+import { CHOKEPOINTS } from '@/lib/data/trade-routes';
 import { INSTRUMENT_BY_ID, type Instrument } from '@/lib/markets/instruments';
 import { getDb } from '@/lib/research/db';
 import { firstCloseOnOrAfter, firstTradableDayKey, utcDay, type DailyClose } from '@/lib/research/event-study';
@@ -302,7 +303,15 @@ interface Valuation {
   realized: number; // everything booked so far, including the opening deposit
   unrealized: number;
   exposure: number;
-  open: Array<PaperTrade & { lastDay: string | null; lastPrice: number | null; unrealized: number | null; daysHeld: number | null }>;
+  open: Array<
+    PaperTrade & {
+      lastDay: string | null;
+      lastPrice: number | null;
+      unrealized: number | null;
+      daysHeld: number | null;
+      path: number[]; // settled closes from entry to the latest, for the sparkline
+    }
+  >;
 }
 
 export function valuation(now = Date.now()): Valuation {
@@ -318,11 +327,11 @@ export function valuation(now = Date.now()): Valuation {
     const last = closes[closes.length - 1];
     exposure += trade.notional;
     // Never mark a position with a price from before it was opened.
-    if (!last || !trade.entryPrice || !trade.entryDay || last.day < trade.entryDay) return { ...trade, lastDay: null, lastPrice: null, unrealized: null, daysHeld: null };
+    if (!last || !trade.entryPrice || !trade.entryDay || last.day < trade.entryDay) return { ...trade, lastDay: null, lastPrice: null, unrealized: null, daysHeld: null, path: [] };
     const gain = trade.notional * sign(trade.direction) * (last.close / trade.entryPrice - 1);
     unrealized += gain;
     const entryIndex = firstCloseOnOrAfter(closes.map((row) => row.day), trade.entryDay);
-    return { ...trade, lastDay: last.day, lastPrice: last.close, unrealized: gain, daysHeld: closes.length - 1 - entryIndex };
+    return { ...trade, lastDay: last.day, lastPrice: last.close, unrealized: gain, daysHeld: closes.length - 1 - entryIndex, path: closes.slice(entryIndex).map((row) => row.close) };
   });
   const realized = realizedTotal();
   return { equity: realized + unrealized, realized, unrealized, exposure, open };
@@ -451,6 +460,45 @@ export interface PaperScore {
   hitRate: number | null;
 }
 
+export interface PaperPlace {
+  tradeId: string;
+  lat: number;
+  lng: number;
+  status: PaperStatus;
+  label: string;
+  direction: Direction;
+  pnl: number | null;
+}
+
+function tradePlaces(): PaperPlace[] {
+  const db = getDb();
+  const trades = listTrades(['pending', 'open', 'closed'], 300, true).filter((trade) => trade.eventId);
+  const event = db.prepare('SELECT lat, lng FROM events WHERE id = ?');
+  const status = db.prepare('SELECT chokepoint FROM chokepoint_status WHERE id = ?');
+  const places: PaperPlace[] = [];
+  for (const trade of trades) {
+    let at: { lat: number | null; lng: number | null } | undefined;
+    if (trade.eventId!.startsWith('status-')) {
+      const row = status.get(Number(trade.eventId!.slice(7))) as { chokepoint: string } | undefined;
+      const point = CHOKEPOINTS.find((item) => item.id === row?.chokepoint);
+      at = point ? { lat: point.lat, lng: point.lng } : undefined;
+    } else {
+      at = event.get(trade.eventId) as { lat: number | null; lng: number | null } | undefined;
+    }
+    if (!at || at.lat === null || at.lng === null) continue;
+    places.push({
+      tradeId: trade.id,
+      lat: at.lat,
+      lng: at.lng,
+      status: trade.status,
+      label: `${trade.direction} ${INSTRUMENT_BY_ID[trade.instrument]?.name ?? trade.symbol}`,
+      direction: trade.direction,
+      pnl: trade.pnl,
+    });
+  }
+  return places;
+}
+
 export interface PaperView {
   account: PaperAccount;
   asOf: number;
@@ -464,6 +512,8 @@ export interface PaperView {
   skipped: PaperTrade[];
   scores: PaperScore[];
   marks: Array<{ day: string; equity: number; exposure: number }>;
+  // Where each rule-driven trade's trigger happened, for drawing trades on the globe.
+  places: PaperPlace[];
   ledger: Array<{ id: number; at: number; day: string | null; tradeId: string | null; kind: string; amount: number; detail: string }>;
   lastTick: { at: number; pricesOk: number; pricesFailed: string } | null;
   ticks: number;
@@ -506,6 +556,7 @@ export function paperView(now = Date.now()): PaperView {
     skipped: listTrades(['skipped', 'cancelled'], 30, true),
     scores,
     marks: db.prepare('SELECT day, equity, exposure FROM paper_marks ORDER BY day').all() as PaperView['marks'],
+    places: tradePlaces(),
     ledger: db.prepare('SELECT id, at, day, trade_id AS tradeId, kind, amount, detail FROM paper_ledger ORDER BY id DESC LIMIT 120').all() as PaperView['ledger'],
     lastTick: lastTick ?? null,
     ticks: (db.prepare('SELECT COUNT(*) AS n FROM paper_ticks').get() as { n: number }).n,

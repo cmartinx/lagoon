@@ -2155,6 +2155,98 @@ export function MapCanvas({
     return () => window.clearTimeout(timer);
   }, [ready, panelOpen]);
 
+  // Paper trades, drawn where their trigger happened: a ring at the quake or chokepoint behind each
+  // rule-driven trade. Pretend positions only. Refreshed slowly, since the ledger moves at daily closes.
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    let cancelled = false;
+    let popup: { remove: () => void } | null = null;
+
+    const draw = async () => {
+      try {
+        const response = await fetch('/api/research/paper', { cache: 'no-store' });
+        if (!response.ok || cancelled) return;
+        const places = ((await response.json()) as { paper?: { places?: Array<Record<string, unknown>> } }).paper?.places ?? [];
+        const data: GeoJSON.FeatureCollection = {
+          type: 'FeatureCollection',
+          features: places.map((place) => ({
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [Number(place.lng), Number(place.lat)] },
+            properties: {
+              label: String(place.label ?? ''),
+              status: String(place.status ?? ''),
+              result: place.pnl === null || place.pnl === undefined ? '' : `${Number(place.pnl) >= 0 ? '+' : '-'}$${Math.abs(Number(place.pnl)).toFixed(2)}`,
+            },
+          })),
+        };
+        if (cancelled) return;
+        const existing = map.getSource('lagoon-paper-trades') as GeoJSONSource | undefined;
+        if (existing) {
+          existing.setData(data);
+          return;
+        }
+        const mapbox = (await import('mapbox-gl')).default;
+        if (cancelled || map.getSource('lagoon-paper-trades')) return;
+        const tip = new mapbox.Popup({ closeButton: false, closeOnClick: false, className: 'tactical-popup', offset: 12 });
+        popup = tip;
+        map.addSource('lagoon-paper-trades', { type: 'geojson', data });
+        map.addLayer({
+          id: 'paper-trades',
+          type: 'circle',
+          source: 'lagoon-paper-trades',
+          paint: {
+            'circle-radius': ['interpolate', ['linear'], ['zoom'], 0, 6, 6, 11],
+            'circle-color': 'rgba(10, 10, 10, 0.55)',
+            'circle-stroke-color': ['match', ['get', 'status'], 'open', '#34d399', 'pending', '#a7f3d0', '#a1a1aa'],
+            'circle-stroke-width': ['match', ['get', 'status'], 'open', 2.4, 1.4],
+          },
+        } as never);
+        map.addLayer({
+          id: 'paper-trade-labels',
+          type: 'symbol',
+          source: 'lagoon-paper-trades',
+          minzoom: 1.5,
+          layout: {
+            'text-field': ['concat', 'PAPER · ', ['upcase', ['get', 'label']]],
+            'text-size': 10,
+            'text-letter-spacing': 0.1,
+            'text-offset': [0, -1.5],
+            'text-anchor': 'bottom',
+            'text-font': ['DIN Pro Medium', 'Arial Unicode MS Regular'],
+          },
+          paint: { 'text-color': '#d1fae5', 'text-halo-color': 'rgba(5, 7, 7, 0.95)', 'text-halo-width': 1.4 },
+        } as never);
+        map.on('mousemove', 'paper-trades', (event) => {
+          const props = (event.features?.[0]?.properties ?? {}) as Record<string, unknown>;
+          map.getCanvas().style.cursor = 'pointer';
+          tip
+            .setLngLat(event.lngLat)
+            .setHTML(
+              `<div class="tac-popup-source">PAPER TRADE · PRETEND MONEY</div>
+               <div class="tac-popup-main">${escapeHtml(String(props.label ?? ''))}</div>
+               <div class="tac-popup-meta">${escapeHtml(String(props.status ?? '').toUpperCase())}${props.result ? ` · ${escapeHtml(String(props.result))}` : ''}</div>`,
+            )
+            .addTo(map);
+        });
+        map.on('mouseleave', 'paper-trades', () => {
+          map.getCanvas().style.cursor = '';
+          tip.remove();
+        });
+      } catch (error) {
+        console.warn('[MAP] paper trades skipped —', error instanceof Error ? error.message : error);
+      }
+    };
+
+    void draw();
+    const timer = window.setInterval(() => void draw(), 10 * 60_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      popup?.remove();
+    };
+  }, [ready]);
+
   // Fold live conflict reports into the trade lanes and chokepoints whenever the event data changes.
   useEffect(() => {
     const map = mapRef.current;

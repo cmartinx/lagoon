@@ -7,7 +7,10 @@ process.env.LAGOON_DB_PATH = ':memory:';
 import { getDb } from '@/lib/research/db';
 import { createHypothesis, updateHypothesis } from '@/lib/research/hypothesis-store';
 import type { HypothesisSpec } from '@/lib/research/hypothesis';
-import { insertEvents, upsertDailyPrices, type EventRow } from '@/lib/research/recorder';
+import { insertEvents, recordSourceResult, upsertDailyPrices, type EventRow } from '@/lib/research/recorder';
+import { loadEvents } from '@/lib/research/queries';
+import { parseTimeline, pressureFrom } from '@/lib/data/chokepoint-news';
+import { computeChokepointStatus } from '@/lib/data/trade-stress';
 import { getAccount, isFinalBar, listTrades, paperView, placeManualOrder, requestClose, runPaperPass, setTradeNotional } from '@/lib/paper/ledger';
 
 const at = (stamp: string) => Date.parse(`${stamp}:00Z`);
@@ -150,5 +153,31 @@ assert.ok(score.endedAt !== null);
 assert.equal(typeof setTradeNotional(50), 'string');
 assert.equal(view.marks.length, 8);
 console.log('ok  retiring a rule stops new trades; the ledger sums to equity');
+
+// Chokepoint news pressure: coverage against its own normal, and how it feeds status.
+{
+  const quiet = Array.from({ length: 20 }, (_, i) => ({ date: `202601${String(i + 1).padStart(2, '0')}T000000Z`, value: 20, norm: 10_000 }));
+  const points = (last: number[]) => parseTimeline({ timeline: [{ data: [...quiet, ...last.map((value, i) => ({ date: `2026012${i + 1}T000000Z`, value, norm: 10_000 })), { date: '20260123T000000Z', value: 0, norm: 0 }] }] });
+  assert.equal(points([20, 20]).length, 22, 'a day GDELT has not counted is dropped');
+  assert.equal(pressureFrom('hormuz', points([22, 18]))!.level, 'calm');
+  assert.equal(pressureFrom('hormuz', points([40, 40]))!.level, 'watch');
+  const hot = pressureFrom('hormuz', points([90, 70]))!;
+  assert.equal(hot.level, 'disrupted');
+  near(hot.ratio, 4, 'ratio');
+  assert.equal(pressureFrom('hormuz', parseTimeline({ timeline: [{ data: quiet.map((row) => ({ ...row, value: 1 })).concat([{ date: '20260121T000000Z', value: 5, norm: 10_000 }, { date: '20260122T000000Z', value: 5, norm: 10_000 }]) }] }))!.level, 'calm', 'a handful of stories is not a signal');
+  assert.equal(pressureFrom('hormuz', points([90, 70]).slice(-5)), null);
+
+  const feature = (level: string) => ({ type: 'Feature' as const, geometry: { type: 'Point' as const, coordinates: [56.4, 26.5] }, properties: { layerId: 'chokepoint-news', chokepointId: 'hormuz', level, ratio: 4, matched: 160, title: 't' } });
+  const status = computeChokepointStatus([feature('disrupted')]).find((item) => item.chokepoint.id === 'hormuz')!;
+  assert.equal(status.level, 'disrupted');
+  assert.equal(status.eventCount, 0);
+  assert.equal(computeChokepointStatus([]).find((item) => item.chokepoint.id === 'hormuz')!.level, 'calm');
+
+  // A status change reaches the store once, and a restart that has not heard the news yet does not log a false all-clear.
+  recordSourceResult('chokepoint-news', [feature('disrupted')], at('2026-02-02T10:00'));
+  recordSourceResult('chokepoint-news', [feature('disrupted')], at('2026-02-02T11:00'));
+  assert.equal(loadEvents({ layer: 'chokepoint-disrupted', nearChokepoint: 'hormuz' }).length, 1);
+  console.log('ok  chokepoint news: judged against its own normal, thin coverage ignored, feeds status once');
+}
 
 console.log('\nall paper ledger checks passed');
