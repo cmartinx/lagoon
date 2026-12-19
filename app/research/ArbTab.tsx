@@ -67,7 +67,7 @@ function SpreadChart({ history, height = 120 }: { history: PairView['history']; 
   const [hover, setHover] = useState<number | null>(null);
   const points = history.filter((point) => point.net !== null) as Array<{ at: number; net: number; gross: number | null; tier: Tier }>;
   const W = 640;
-  const pad = { top: 10, right: 44, bottom: 18, left: 6 };
+  const pad = { top: 10, right: 72, bottom: 18, left: 6 };
 
   if (points.length < 2) {
     return <div className="arb-chart is-empty">The spread history starts drawing after the second pass.</div>;
@@ -321,7 +321,7 @@ function OpportunityCard({ pair, now, onReview, busy }: { pair: PairView; now: n
         </div>
       </dl>
 
-      <SpreadChart history={pair.history} />
+      {quote.tier === 'actionable' || open ? <SpreadChart history={pair.history} /> : null}
 
       <footer>
         <span className={`arb-rules-line is-${rules.tone}`}>{rules.text}</span>
@@ -388,6 +388,7 @@ export function ArbTab() {
   const [busy, setBusy] = useState(false);
   const [filter, setFilter] = useState<Filter>('positive');
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [shown, setShown] = useState(25);
   const [notify, setNotify] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const announced = useRef<Set<number> | null>(null);
@@ -434,7 +435,7 @@ export function ArbTab() {
   // Alerts: a browser notification the first time this page sees a newly opened, rules-checked opportunity.
   useEffect(() => {
     if (!arb) return;
-    const open = arb.opportunities.filter((item) => item.closedAt === null && (item.tier === 'actionable' || item.tier === 'thin'));
+    const open = arb.opportunities.filter((item) => item.closedAt === null && item.tier === 'actionable');
     if (announced.current === null) {
       announced.current = new Set(open.map((item) => item.id));
       return;
@@ -500,7 +501,8 @@ export function ArbTab() {
   const best = live.find((pair) => pair.latest!.tier !== 'unverified') ?? null;
   const stale = lastPass !== null && now - lastPass > 30 * 60_000;
   const lastErrors = arb.passes[0]?.errors;
-  const unalerted = arb.opportunities.filter((item) => item.closedAt === null && item.alertedAt === null && (item.tier === 'actionable' || item.tier === 'thin'));
+  // Alerts are for spreads that clear every cost with the rules read. The rest are listed, not announced.
+  const unalerted = arb.opportunities.filter((item) => item.closedAt === null && item.alertedAt === null && item.tier === 'actionable');
 
   return (
     <div className="arb">
@@ -660,7 +662,7 @@ export function ArbTab() {
             </tr>
           </thead>
           <tbody>
-            {rows.slice(0, 120).map((pair) => {
+            {rows.slice(0, shown).map((pair) => {
               const quote = pair.latest!;
               const rules = rulesSummary(pair);
               return [
@@ -704,6 +706,11 @@ export function ArbTab() {
           </tbody>
         </table>
         {rows.length === 0 ? <p className="research-note">Nothing matches this filter.</p> : null}
+        {rows.length > shown ? (
+          <button type="button" className="arb-link arb-more" onClick={() => setShown(shown + 50)}>
+            Show more ({rows.length - shown} left)
+          </button>
+        ) : null}
       </section>
 
       <p className="research-note">

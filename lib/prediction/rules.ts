@@ -37,6 +37,8 @@ const COMPARATORS: Array<[RegExp, Comparator]> = [
   [/\bbelow\b|\bless than\b|\bfewer than\b|\bunder\b|\blower than\b|</, 'lt'],
 ];
 
+const WORDS: Record<Comparator, string> = { gte: 'at least', gt: 'more than', lte: 'at most', lt: 'less than', between: 'between' };
+
 export function comparator(text: string): Comparator | null {
   const lower = text.toLowerCase();
   for (const [pattern, kind] of COMPARATORS) if (pattern.test(lower)) return kind;
@@ -147,7 +149,7 @@ export function checkRules(polymarket: PredictionMarket, kalshi: PredictionMarke
     if (pmCompare === ksCompare) {
       checks.push({ name: 'Threshold', status: 'pass', detail: 'Both venues put the threshold the same way.' });
     } else if (!pmCompare || !ksCompare) {
-      checks.push({ name: 'Threshold', status: 'fail', detail: `${pmCompare ? 'Polymarket' : 'Kalshi'} asks about a range ("${pmCompare ?? ksCompare}") where the other asks about an exact outcome.` });
+      checks.push({ name: 'Threshold', status: 'fail', detail: `${pmCompare ? 'Polymarket' : 'Kalshi'} asks for "${WORDS[(pmCompare ?? ksCompare) as Comparator]}" a level where the other asks for exactly that level.` });
     } else if ((pmCompare === 'gte' && ksCompare === 'gt') || (pmCompare === 'lte' && ksCompare === 'lt')) {
       wider.push('polymarket');
       checks.push({ name: 'Threshold', status: 'one-way', detail: 'Polymarket counts a result exactly on the threshold and Kalshi does not. Polymarket YES is the wider bet.' });
@@ -155,7 +157,7 @@ export function checkRules(polymarket: PredictionMarket, kalshi: PredictionMarke
       wider.push('kalshi');
       checks.push({ name: 'Threshold', status: 'one-way', detail: 'Kalshi counts a result exactly on the threshold and Polymarket does not. Kalshi YES is the wider bet.' });
     } else {
-      checks.push({ name: 'Threshold', status: 'fail', detail: `The venues ask opposite or incompatible things about the threshold (${pmCompare} against ${ksCompare}).` });
+      checks.push({ name: 'Threshold', status: 'fail', detail: `The venues ask opposite or incompatible things about the threshold ("${WORDS[pmCompare]}" against "${WORDS[ksCompare]}").` });
     }
   }
 
