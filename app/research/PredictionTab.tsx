@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useState } from 'react';
 
 import type { PredictionScan } from '@/lib/prediction/scan';
@@ -48,6 +49,9 @@ export function PredictionTab() {
         <button type="button" onClick={run} disabled={running}>
           {running ? 'Scanning…' : 'Scan both venues'}
         </button>
+        <Link className="research-back" href="/contracts">
+          Browse every contract →
+        </Link>
       </section>
 
       {result?.error ? <p className="research-warning">{result.error}</p> : null}
@@ -96,6 +100,12 @@ export function PredictionTab() {
                       </div>
                       <div className="research-dim">
                         {pair.kalshi.title} <span className="research-mono">{pair.kalshi.id}</span>
+                      </div>
+                      <div className="research-dim">
+                        Everything linked to it:{' '}
+                        <Link href={`/contracts/polymarket/${encodeURIComponent(pair.polymarket.id)}`}>Polymarket contract</Link>
+                        {' · '}
+                        <Link href={`/contracts/kalshi/${encodeURIComponent(pair.kalshi.id)}`}>Kalshi contract</Link>
                       </div>
                       {pair.cautions.map((caution) => (
                         <div key={caution} className="research-caution">

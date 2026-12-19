@@ -175,6 +175,13 @@ export function Header({
           RESEARCH
         </Link>
 
+        <Link
+          href="/contracts"
+          className="data-font whitespace-nowrap rounded-none border border-emerald-700/30 px-2 py-0.5 text-[10px] text-emerald-400/70 transition-colors hover:border-emerald-500/50 hover:text-emerald-300"
+        >
+          CONTRACTS
+        </Link>
+
         <button
           type="button"
           onClick={onOpenSearch}

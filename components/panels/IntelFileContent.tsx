@@ -2,6 +2,7 @@
 
 import { useMemo } from 'react';
 
+import { AffectedContracts } from '@/components/contracts/AffectedContracts';
 import { HeadlineList, LiveVideoSection, QuoteRows } from '@/components/panels/SituationSections';
 import { useHeadlines } from '@/hooks/useHeadlines';
 import { useMarketQuotes } from '@/hooks/useMarketQuotes';
@@ -64,6 +65,19 @@ const LAYER_LABELS: Record<string, string> = {
   flood: 'Flood gauge',
   aurora: 'Aurora',
 };
+
+// Kinds of thing a prediction contract can turn on. Flights, vessels and fixed sites are left out.
+const CONTRACT_LAYERS = new Set([
+  'conflicts', 'earthquakes', 'fires', 'volcanoes', 'outbreaks', 'weather-alerts', 'news-events', 'news', 'gdelt-conflict', 'gdelt-unrest',
+  'gdelt-disaster', 'gdelt-breaking', 'gdacs-disasters', 'internet-outages', 'jamming', 'radiation',
+]);
+
+function magnitudeOf(data: IntelFileData): number | null {
+  const fact = data.facts?.find((item) => /magnitude/i.test(item.label))?.value;
+  const match = /(\d+(?:\.\d+)?)/.exec(fact ?? '') ?? /\bM\s?(\d(?:\.\d)?)\b/.exec(data.title);
+  const value = match ? Number(match[1]) : Number.NaN;
+  return Number.isFinite(value) && value > 0 && value <= 10 ? value : null;
+}
 
 function layerLabel(layer?: string): string {
   if (!layer) return 'Event';
@@ -188,6 +202,23 @@ export function IntelFileContent({ data, onOpenOps, onLocate, onOpenCamera }: In
         <a className="intel-card-link" href={link} target="_blank" rel="noopener noreferrer">
           Open source article ↗
         </a>
+      ) : null}
+
+      {data.layer && CONTRACT_LAYERS.has(data.layer) ? (
+        <>
+          <div className="intel-card-section">Prediction contracts this may affect</div>
+          <AffectedContracts
+            event={{
+              id: `${data.layer}:${data.id}`,
+              layer: data.layer,
+              title: data.title,
+              lat: hasPosition ? lat : null,
+              lng: hasPosition ? lng : null,
+              magnitude: magnitudeOf(data),
+              time: Date.parse(data.timestamp) || null,
+            }}
+          />
+        </>
       ) : null}
 
       {benchmarkQuotes.length > 0 ? (

@@ -243,9 +243,14 @@ export default function ResearchPage() {
           <div className="research-brand">LAGOON · RESEARCH</div>
           <h1>What moves markets, and what moves first?</h1>
         </div>
-        <Link href="/" className="research-back">
-          ← Dashboard
-        </Link>
+        <div style={{ display: 'flex', gap: 8 }}>
+          <Link href="/contracts" className="research-back">
+            Contracts →
+          </Link>
+          <Link href="/" className="research-back">
+            ← Dashboard
+          </Link>
+        </div>
       </header>
 
       <section className="research-coverage">
