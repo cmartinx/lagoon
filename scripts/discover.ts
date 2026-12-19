@@ -48,8 +48,8 @@ function scan() {
       const check = finding.checks.find((item) => item.id === id)!;
       return `${check.status === 'pass' ? '✓' : check.status === 'fail' ? (criteria.required[id] ? '✗' : '!') : check.status === 'pending' ? '?' : '–'}${id}`;
     }).join(' ');
-    const size = finding.outcomeKind === 'price' ? `${(finding.mean * 100).toFixed(2)}%` : `${(finding.mean * 100).toFixed(2)} pts`;
-    console.log(`  [${finding.verdict.padEnd(9)}] ${finding.conditionText} → ${finding.outcomeLabel}, ${finding.window}: ${size} avg over ${finding.n} days, t ${finding.t.toFixed(2)}, q ${finding.q.toFixed(3)}`);
+    const size = finding.measure === 'range' ? `${finding.mean.toFixed(2)}x its usual move` : finding.outcomeKind === 'price' ? `${(finding.mean * 100).toFixed(2)}%` : `${(finding.mean * 100).toFixed(2)} pts`;
+    console.log(`  [${finding.verdict.padEnd(9)}] ${finding.conditionText} → ${finding.outcomeLabel}, ${finding.window}: ${size} avg over ${finding.n} days, strength ${Math.abs(finding.z).toFixed(1)}, q ${finding.q.toFixed(3)}`);
     console.log(`              ${marks}`);
   }
 }

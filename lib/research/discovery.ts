@@ -1060,7 +1060,8 @@ export function runDiscovery(ctx: DiscoveryContext, criteriaInput: Criteria, opt
         }
         const within = welch({ n: detail.n[test], sum: detail.meanIn[test] * detail.n[test], squares }, parentMoments);
         const strength = zFromT(within.t, within.df) / (WINDOW_HORIZON[window] > 1 ? Math.sqrt(pattern.overlap) : 1);
-        if (parentMoments.n - detail.n[test] < MIN_TESTABLE || strength * sign < 2) simpler = describeCondition(parentAtoms);
+        // If the extra part removes almost none of the simpler pattern's days, it is the simpler pattern.
+        if (parentMoments.n - detail.n[test] < criteria.minSample || strength * sign < 2) simpler = describeCondition(parentAtoms);
       }
     }
 
