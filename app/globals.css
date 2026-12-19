@@ -4522,6 +4522,8 @@ section:has(.content-panel) .canary-expanded .canary-compact {
   .arb-legs { flex-wrap: wrap; }
   .arb-legs > i { display: none; }
   .arb-headline { align-items: flex-start; }
+}
+
 /* ── Research: discovery ───────────────────────────────────────────────────
    Green is the interface (actions, a verified finding). Pass, fail and pending
    marks use a separate ramp: bone for a pass, sand for waiting, red for a fail. */
@@ -4696,4 +4698,97 @@ section:has(.content-panel) .canary-expanded .canary-compact {
 @media (prefers-reduced-motion: reduce) {
   .disc-finding-detail { animation: none; }
   .disc-funnel-track i { transition: none; }
+}
+
+/* ── Player props (research → Player props). Shares the Discovery tab's cards and scorecard. Marks are
+   neutral greys; green is kept for the interface and for "verified". ── */
+.props code { padding: 2px 6px; font-family: var(--font-data), monospace; font-size: 12px; color: #e4e4e7; background: #0a0a0a; border: 1px solid rgba(255, 255, 255, 0.1); }
+.props-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1px; margin: 0; background: var(--disc-line); border: 1px solid var(--disc-line); }
+.props-strip > div { display: grid; gap: 4px; align-content: start; padding: 14px 16px; background: #0d0d0d; }
+.props-strip dt, .props-facts dt { font-family: var(--font-data), monospace; font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase; color: rgba(228, 228, 231, 0.5); }
+.props-strip dd { margin: 0; font-family: var(--font-data), monospace; font-size: 22px; font-weight: 500; color: #f4f4f5; font-variant-numeric: tabular-nums; }
+.props-strip small { font-size: 12px; line-height: 1.4; color: rgba(228, 228, 231, 0.5); }
+
+.props-fair { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 36px; align-items: center; }
+.props-fair-rows { display: grid; gap: 14px; margin-top: 20px; }
+.props-fair-rows > div { display: grid; grid-template-columns: 84px minmax(0, 1fr) 86px; gap: 4px 14px; align-items: center; }
+.props-fair-rows span { font-size: 13px; color: #e4e4e7; }
+.props-fair-rows strong { font-family: var(--font-data), monospace; font-size: 13px; font-weight: 500; text-align: right; color: #f4f4f5; font-variant-numeric: tabular-nums; }
+.props-fair-rows small { grid-column: 2 / -1; font-size: 11.5px; color: rgba(228, 228, 231, 0.45); }
+/* The track shows 40% to 60%: lines sit near 50¢ by construction. */
+.props-fair-track { position: relative; height: 18px; overflow: hidden; background: linear-gradient(90deg, transparent calc(50% - 0.5px), rgba(255, 255, 255, 0.14) calc(50% - 0.5px), rgba(255, 255, 255, 0.14) calc(50% + 0.5px), transparent calc(50% + 0.5px)), #0a0a0a; border: 1px solid var(--disc-line); }
+.props-fair-track > * { position: absolute; top: 0; bottom: 0; }
+.props-fair-track i { top: 7px; bottom: 7px; background: rgba(228, 228, 231, 0.35); }
+.props-fair-track b { width: 2px; margin-left: -1px; background: rgba(228, 228, 231, 0.55); }
+.props-fair-track em { top: 4px; bottom: auto; width: 8px; height: 8px; margin-left: -4px; border-radius: 50%; background: #fafafa; }
+.props-ladder { margin: 0; }
+.props-ladder svg { display: block; width: 100%; height: auto; }
+.props-ladder-fair { stroke: rgba(255, 255, 255, 0.3); stroke-dasharray: 3 5; }
+.props-ladder-dot { fill: #e4e4e7; stroke: #111; stroke-width: 1.5; }
+.props-ladder figcaption { margin-top: 6px; font-size: 11.5px; line-height: 1.5; color: rgba(228, 228, 231, 0.5); }
+
+.props-map > header { display: flex; justify-content: space-between; align-items: flex-end; gap: 20px; flex-wrap: wrap; margin-bottom: 10px; }
+.props-map svg { display: block; width: 100%; height: auto; }
+.props-map-band { fill: rgba(255, 255, 255, 0.045); }
+.props-map-zero { stroke: rgba(255, 255, 255, 0.22); }
+.props-map-axis, .props-map-tick, .props-map-family { font-family: var(--font-data), monospace; font-size: 10px; letter-spacing: 0.06em; fill: rgba(228, 228, 231, 0.42); }
+.props-map-axis.is-band { fill: rgba(228, 228, 231, 0.6); }
+.props-map-family { font-size: 9.5px; letter-spacing: 0.18em; text-transform: uppercase; fill: rgba(228, 228, 231, 0.5); }
+.props-map-label { font-size: 12px; fill: rgba(228, 228, 231, 0.72); }
+.props-map-row { cursor: pointer; }
+.props-map-hit { fill: transparent; }
+.props-map-row:hover .props-map-hit, .props-map-row.is-selected .props-map-hit { fill: rgba(255, 255, 255, 0.045); }
+.props-map-row:hover .props-map-label, .props-map-row.is-selected .props-map-label { fill: #fafafa; }
+.props-map-stem { stroke: rgba(228, 228, 231, 0.22); stroke-width: 1; }
+.props-map-row circle { fill: #1b1b1b; stroke: rgba(228, 228, 231, 0.5); stroke-width: 1.5; transition: r 0.15s ease; }
+.props-map-row.is-out circle { fill: #e4e4e7; stroke: #111; }
+.props-map-row.is-out .props-map-stem { stroke: rgba(228, 228, 231, 0.6); }
+.props-map-row.is-valid circle { fill: #34d399; stroke: #06140e; }
+.props-map-row.is-valid .props-map-stem { stroke: #34d399; }
+.props-map-row.is-selected circle { stroke: #fafafa; stroke-width: 2.5; }
+.props-map-read { min-height: 40px; margin-top: 6px; font-size: 12.5px; line-height: 1.55; color: rgba(228, 228, 231, 0.55); }
+.props-map-read b { font-weight: 500; color: #f4f4f5; }
+
+.props-detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 36px; margin-top: 20px; align-items: start; }
+.props-detail .disc-checks { margin-top: 0; }
+.props-detail h3 { max-width: 60ch; line-height: 1.35; }
+.props-versus { display: grid; gap: 10px; }
+.props-versus > div { position: relative; display: flex; justify-content: space-between; align-items: baseline; padding: 0 0 9px; }
+.props-versus span { font-size: 12.5px; color: rgba(228, 228, 231, 0.6); }
+.props-versus strong { font-family: var(--font-data), monospace; font-size: 24px; font-weight: 500; color: #fafafa; font-variant-numeric: tabular-nums; }
+.props-versus i { position: absolute; left: 0; bottom: 0; height: 3px; background: rgba(228, 228, 231, 0.3); }
+.props-versus i.is-actual { background: #e4e4e7; }
+.props-versus > div::after { content: ''; position: absolute; left: 0; right: 0; bottom: 1px; height: 1px; background: var(--disc-line); }
+.props-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px 16px; margin: 18px 0 0; }
+.props-facts > div { display: grid; gap: 3px; }
+.props-facts dd { margin: 0; font-family: var(--font-data), monospace; font-size: 14px; color: #f4f4f5; font-variant-numeric: tabular-nums; }
+.props-facts dd.is-up { color: #6ee7b7; }
+.props-months { display: flex; gap: 6px; align-items: stretch; height: 92px; }
+.props-months > div { flex: 1; max-width: 44px; display: grid; grid-template-rows: 1fr auto; gap: 4px; }
+.props-months span { position: relative; background: linear-gradient(0deg, transparent calc(50% - 0.5px), rgba(255, 255, 255, 0.18) calc(50% - 0.5px), rgba(255, 255, 255, 0.18) calc(50% + 0.5px), transparent calc(50% + 0.5px)); }
+.props-months i { position: absolute; left: 3px; right: 3px; max-height: 50%; background: #e4e4e7; }
+.props-months .is-with i { bottom: 50%; }
+.props-months .is-against i { top: 50%; background: rgba(228, 228, 231, 0.4); }
+.props-months .is-thin i { opacity: 0.35; }
+.props-months em { font-family: var(--font-data), monospace; font-size: 9.5px; font-style: normal; text-align: center; color: rgba(228, 228, 231, 0.45); }
+
+.props-slate { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 430px), 1fr)); gap: 14px; margin-top: 18px; align-items: start; }
+.props-slate article { background: #0c0c0c; border: 1px solid var(--disc-line); }
+.props-slate article > header { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--disc-line); }
+.props-slate article > header strong { font-size: 14px; font-weight: 600; color: #f4f4f5; }
+.props-slate article > header span { font-family: var(--font-data), monospace; font-size: 11px; color: rgba(228, 228, 231, 0.5); }
+.props-slate li { display: grid; gap: 6px; padding: 10px 16px; }
+.props-slate li + li { border-top: 1px solid rgba(255, 255, 255, 0.04); }
+.props-slate li b { font-size: 13px; font-weight: 600; color: #f4f4f5; }
+.props-slate li div > span { display: block; font-size: 12px; color: rgba(228, 228, 231, 0.5); }
+.props-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.props-chips span { padding: 3px 9px; font-family: var(--font-data), monospace; font-size: 10px; letter-spacing: 0.04em; color: rgba(228, 228, 231, 0.6); border: 1px dashed rgba(228, 228, 231, 0.25); border-radius: 999px; }
+.props-chips span.is-verified { color: #06140e; background: #34d399; border: 1px solid #34d399; }
+.props-more { font-size: 12px; color: rgba(228, 228, 231, 0.45); }
+.props-rules { display: grid; gap: 8px; margin: 16px 0; }
+.props-rules li { display: flex; justify-content: space-between; gap: 16px; padding: 10px 14px; font-size: 13px; color: #e4e4e7; background: #0c0c0c; border: 1px solid var(--disc-line); }
+.props-source p { max-width: 96ch; margin-top: 10px; font-size: 12.5px; line-height: 1.6; color: rgba(228, 228, 231, 0.55); }
+@media (max-width: 900px) {
+  .props-fair, .props-detail-grid { grid-template-columns: 1fr; }
+  .props-ladder { max-width: 260px; }
 }

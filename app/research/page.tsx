@@ -16,6 +16,7 @@ import { LAYER_LABELS, layerLabel } from '@/lib/research/labels';
 import { EventLogTab } from '@/app/research/EventLogTab';
 import { HypothesesTab } from '@/app/research/HypothesesTab';
 import { PaperTab } from '@/app/research/PaperTab';
+import { PropsTab } from '@/app/research/PropsTab';
 
 type StudyResponse = StudyResult & {
   instrument: { id: string; name: string; symbol: string };
@@ -200,7 +201,7 @@ export default function ResearchPage() {
   const [liveOnly, setLiveOnly] = useState(false);
   const [result, setResult] = useState<StudyResponse | null>(null);
   const [running, setRunning] = useState(false);
-  const [tab, setTab] = useState<'events' | 'log' | 'hypotheses' | 'paper' | 'discovery' | 'correlations' | 'dislocations' | 'prediction'>('events');
+  const [tab, setTab] = useState<'events' | 'log' | 'hypotheses' | 'paper' | 'discovery' | 'correlations' | 'dislocations' | 'prediction' | 'props'>('events');
 
   useEffect(() => {
     fetch('/api/research/summary')
@@ -322,6 +323,7 @@ export default function ResearchPage() {
             ['correlations', 'Correlations', 'What moves together, and what moves first?'],
             ['dislocations', 'Dislocations', 'Which related prices have drifted apart?'],
             ['prediction', 'Arbitrage', 'Kalshi against Polymarket, after fees and rules.'],
+            ['props', 'Player props', 'Do NBA over/unders price the situation?'],
           ] as const
         ).map(([id, label, hint]) => (
           <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
@@ -338,6 +340,7 @@ export default function ResearchPage() {
       {tab === 'correlations' ? <CorrelationsTab /> : null}
       {tab === 'dislocations' ? <DislocationsTab /> : null}
       {tab === 'prediction' ? <ArbTab /> : null}
+      {tab === 'props' ? <PropsTab /> : null}
 
       {tab === 'events' ? (
         <>

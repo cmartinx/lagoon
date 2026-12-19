@@ -109,3 +109,27 @@ market-data endpoints (no keys), pairs questions with matching wording, and show
 whether YES on one venue plus NO on the other costs less than 1.00 at quoted prices. It is read-only: Lagoon
 never places orders. Matches are made on wording, so check both venues' resolution rules; the "locked"
 figure ignores fees, transfer costs and capital tied up until resolution.
+
+### Player props (NBA over/unders on Kalshi)
+
+Research → Player props asks whether Kalshi's NBA points, rebounds and assists lines already price the
+situation a game is played in: rest, travel, altitude, opponent and recent form. Read-only; it holds no
+Kalshi account and cannot place an order.
+
+```
+npm run props -- backfill     # every settled prop, each game's real start time, and the price 5 minutes before tip (about 1.5 hours the first time; resumes)
+npm run props -- analyze      # test every situation and score it against the verification criteria
+npm run props -- live         # mark tonight's lines that sit in a verified (or closest-miss) situation
+npm run props -- paper        # one pass of the props paper book: pretend buys only
+npm run test:props            # checks on made-up data with a planted effect
+```
+
+- Data is Kalshi public market data only (series KXNBAPTS, KXNBAREB, KXNBAAST and the game records). NBA.com
+  statistics are not used: its terms bar use "in connection with any gambling activity". There are no minutes,
+  positions or injury reports, so "defence against a position" is not tested.
+- The line is the strike priced closest to 50¢ five minutes before the scheduled tip. The start time comes from
+  Kalshi's game record, not from the prop's own expiry, which is not a reliable clock.
+- The 2025-26 season is searched; 2026-27 is held back and opened only for patterns that pass every other
+  required check. Criteria are the ones saved on the Discovery tab.
+- Only a pattern that passes everything gets a strategy card and can be promoted, and only to the props paper
+  book (pretend $100 buys at the offered price, settled from Kalshi's result).
