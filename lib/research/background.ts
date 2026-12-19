@@ -16,7 +16,11 @@ const SOCIAL_EVERY_MS = 3 * 60 * 60_000;
 // Paper trades fill and exit at daily closes, so an hourly look is plenty.
 const PAPER_EVERY_MS = 60 * 60_000;
 
+// Prediction-market spreads move in minutes; the full re-match of both venues happens inside the pass every 6 hours.
+const ARB_EVERY_MS = 5 * 60_000;
+
 const state = globalThis as typeof globalThis & {
+  __lagoonArb?: ReturnType<typeof setInterval>;
   __lagoonPaper?: ReturnType<typeof setInterval>;
   __lagoonRecorder?: ReturnType<typeof setInterval>;
   __lagoonSocial?: ReturnType<typeof setInterval>;
@@ -30,6 +34,15 @@ function paperTickSafely() {
   import('@/lib/paper/tick')
     .then(({ paperTick }) => paperTick())
     .catch((error) => console.log('[LAGOON] paper ledger pass failed —', error instanceof Error ? error.message : error));
+}
+
+function arbPassSafely() {
+  import('@/lib/prediction/arb')
+    .then(({ arbPass }) => arbPass())
+    .then((pass) => {
+      if (pass.opened.length) console.log(`[LAGOON] arbitrage: ${pass.opened.length} new flagged spread${pass.opened.length === 1 ? '' : 's'} between Kalshi and Polymarket`);
+    })
+    .catch((error) => console.log('[LAGOON] arbitrage pass failed —', error instanceof Error ? error.message : error));
 }
 
 async function tick() {
@@ -50,6 +63,13 @@ export function startBackgroundRecorder() {
     state.__lagoonPaper.unref?.();
     setTimeout(paperTickSafely, 90_000).unref?.();
     console.log('[LAGOON] paper ledger: checked hourly against settled daily closes (set LAGOON_PAPER=off to disable)');
+  }
+
+  if (process.env.LAGOON_ARB !== 'off' && !state.__lagoonArb) {
+    state.__lagoonArb = setInterval(arbPassSafely, ARB_EVERY_MS);
+    state.__lagoonArb.unref?.();
+    setTimeout(arbPassSafely, 45_000).unref?.();
+    console.log('[LAGOON] arbitrage tracker: Kalshi and Polymarket spreads logged every 5 minutes, read-only (set LAGOON_ARB=off to disable)');
   }
 
   if (process.env.LAGOON_SOCIAL !== 'off' && !state.__lagoonSocial) {

@@ -5,7 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 
 import { CorrelationsTab } from '@/app/research/CorrelationsTab';
 import { DislocationsTab } from '@/app/research/DislocationsTab';
-import { PredictionTab } from '@/app/research/PredictionTab';
+import { ArbTab } from '@/app/research/ArbTab';
 import { CHOKEPOINTS } from '@/lib/data/trade-routes';
 import { GROUP_LABELS, INSTRUMENTS } from '@/lib/markets/instruments';
 import type { HorizonResult, StudyResult } from '@/lib/research/event-study';
@@ -319,7 +319,7 @@ export default function ResearchPage() {
             ['log', 'Event log', 'What Lagoon saw, and exactly when.'],
             ['correlations', 'Correlations', 'What moves together, and what moves first?'],
             ['dislocations', 'Dislocations', 'Which related prices have drifted apart?'],
-            ['prediction', 'Prediction markets', 'Where do Polymarket and Kalshi disagree?'],
+            ['prediction', 'Arbitrage', 'Kalshi against Polymarket, after fees and rules.'],
           ] as const
         ).map(([id, label, hint]) => (
           <button key={id} type="button" className={tab === id ? 'is-active' : ''} onClick={() => setTab(id)}>
@@ -334,7 +334,7 @@ export default function ResearchPage() {
       {tab === 'hypotheses' ? <HypothesesTab eventTypes={eventTypes} pricedSymbols={pricedSymbols} /> : null}
       {tab === 'correlations' ? <CorrelationsTab /> : null}
       {tab === 'dislocations' ? <DislocationsTab /> : null}
-      {tab === 'prediction' ? <PredictionTab /> : null}
+      {tab === 'prediction' ? <ArbTab /> : null}
 
       {tab === 'events' ? (
         <>
